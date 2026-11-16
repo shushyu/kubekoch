@@ -1,0 +1,883 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CNI – Wie Pods ins Netz kommen</title>
+<meta name="rezept-kategorie"    content="netzwerk">
+<meta name="rezept-beschreibung" content="Der CNI-Vertrag von innen: Aufrufkette kubelet → Runtime → Plugin, conflist und Verben bis Spec 1.1, ADD mit veth und IPAM, Overlay, natives Routing, eBPF und MTU, Flannel, Calico, Cilium, OVN-Kubernetes und Fehlersuche.">
+<meta name="rezept-stand"        content="CNI-Spec 1.1.0 · 11/2026">
+<meta name="rezept-suche"        content="cni container network interface spec 1.1 conflist net.d opt/cni/bin cnitool add del check gc status version prevresult ipam host-local whereabouts veth bridge cni0 pause sandbox namespace overlay vxlan geneve ip-in-ip wireguard bgp route reflector host-gw ebpf xdp tc mtu fragmentation flannel canal calico ippool crosssubnet cilium hubble kubeproxyreplacement ovn-kubernetes multus networkattachmentdefinition rke2 k3s openshift containercreating failedcreatepodsandbox rp_filter netshoot">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:#33394a;
+  --ink-soft:#5c6376;
+  --paper:#fbfaf7;
+  --card:#ffffff;
+  --line:#e9e6df;
+  --code-bg:#31364a;
+  --code-ink:#e8eaf2;
+  --mint:#d9f2e4;      --mint-deep:#2f8f6b;
+  --sky:#dcebf9;       --sky-deep:#2d6fa8;
+  --lav:#e7e2f7;       --lav-deep:#6b5bb5;
+  --peach:#fbe6d7;     --peach-deep:#c2703d;
+  --butter:#faf0cf;    --butter-deep:#a5842a;
+  --rose:#f9e0e6;      --rose-deep:#b34f6d;
+  --aqua:#d7eff0;      --aqua-deep:#2b8288;
+  --r-lg:26px; --r-md:18px; --r-sm:12px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth;scroll-padding-top:90px}
+body{font-family:'Inter',sans-serif;background:var(--paper);color:var(--ink);line-height:1.65;font-size:16px}
+h1,h2,h3,h4{font-family:'Sora',sans-serif;line-height:1.2}
+
+/* ---------- Kopf ---------- */
+header{max-width:1060px;margin:0 auto;padding:56px 24px 8px}
+.kicker{display:inline-block;background:var(--lav);color:var(--lav-deep);font-weight:600;font-size:.8rem;letter-spacing:.08em;text-transform:uppercase;padding:6px 14px;border-radius:999px;margin-bottom:18px}
+header h1{font-size:clamp(1.9rem,4.5vw,3rem);font-weight:800;letter-spacing:-.02em}
+header h1 span{color:var(--mint-deep)}
+.lede{color:var(--ink-soft);max-width:640px;margin-top:14px;font-size:1.05rem}
+
+/* ---------- Route ---------- */
+.route{max-width:1060px;margin:34px auto 10px;padding:0 24px;display:grid;grid-template-columns:repeat(5,1fr);gap:12px}
+.route a{display:flex;flex-direction:column;gap:8px;text-decoration:none;color:var(--ink);background:var(--card);border:1.5px solid var(--line);border-radius:var(--r-md);padding:16px 14px;transition:transform .15s ease,box-shadow .15s ease}
+.route a:hover,.route a:focus-visible{transform:translateY(-3px);box-shadow:0 8px 22px rgba(60,60,90,.10);outline:none}
+.route .dot{width:34px;height:34px;border-radius:12px;display:grid;place-items:center;font-family:'Sora';font-weight:700;font-size:.9rem}
+.route .t{font-weight:600;font-size:.86rem;line-height:1.3}
+.route .s{font-size:.74rem;color:var(--ink-soft)}
+.route a:nth-child(1) .dot{background:var(--aqua);color:var(--aqua-deep)}
+.route a:nth-child(2) .dot{background:var(--mint);color:var(--mint-deep)}
+.route a:nth-child(3) .dot{background:var(--sky);color:var(--sky-deep)}
+.route a:nth-child(4) .dot{background:var(--lav);color:var(--lav-deep)}
+.route a:nth-child(5) .dot{background:var(--peach);color:var(--peach-deep)}
+.route a:nth-child(6) .dot{background:var(--butter);color:var(--butter-deep)}
+.route a:nth-child(7) .dot{background:var(--rose);color:var(--rose-deep)}
+.route a:nth-child(8) .dot{background:var(--mint);color:var(--mint-deep)}
+.route a:nth-child(9) .dot{background:var(--sky);color:var(--sky-deep)}
+.route a:nth-child(10) .dot{background:var(--lav);color:var(--lav-deep)}
+
+/* ---------- Sticky-Nav ---------- */
+nav{position:sticky;top:0;z-index:50;background:rgba(251,250,247,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);margin-top:26px}
+nav .wrap{max-width:1060px;margin:0 auto;padding:10px 24px;display:flex;gap:8px;overflow-x:auto}
+nav a{white-space:nowrap;text-decoration:none;font-size:.82rem;font-weight:600;color:var(--ink-soft);padding:7px 14px;border-radius:999px;border:1px solid transparent}
+nav a:hover{background:var(--card);border-color:var(--line);color:var(--ink)}
+
+/* ---------- Sektionen ---------- */
+main{max-width:1060px;margin:0 auto;padding:20px 24px 90px}
+section{margin-top:64px}
+.sec-head{display:flex;align-items:center;gap:16px;margin-bottom:8px}
+.badge{width:52px;height:52px;border-radius:16px;display:grid;place-items:center;font-family:'Sora';font-weight:800;font-size:1.25rem;flex-shrink:0}
+section h2{font-size:clamp(1.4rem,3vw,1.9rem);font-weight:700}
+.sec-sub{color:var(--ink-soft);margin-bottom:22px;max-width:720px}
+.aqua .badge{background:var(--aqua);color:var(--aqua-deep)}
+.mint .badge{background:var(--mint);color:var(--mint-deep)}
+.sky .badge{background:var(--sky);color:var(--sky-deep)}
+.lav .badge{background:var(--lav);color:var(--lav-deep)}
+.peach .badge{background:var(--peach);color:var(--peach-deep)}
+.butter .badge{background:var(--butter);color:var(--butter-deep)}
+.rose .badge{background:var(--rose);color:var(--rose-deep)}
+
+/* ---------- Karten & Schritte ---------- */
+.card{background:var(--card);border:1.5px solid var(--line);border-radius:var(--r-lg);padding:26px 28px;margin-bottom:20px}
+.card h3{font-size:1.08rem;margin-bottom:14px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+ol.steps{list-style:none;counter-reset:s;display:flex;flex-direction:column;gap:14px}
+ol.steps li{counter-increment:s;display:grid;grid-template-columns:34px 1fr;gap:14px;align-items:start}
+ol.steps li::before{content:counter(s);width:30px;height:30px;border-radius:10px;display:grid;place-items:center;font-family:'Sora';font-weight:700;font-size:.85rem;margin-top:2px}
+.aqua ol.steps li::before{background:var(--aqua);color:var(--aqua-deep)}
+.mint ol.steps li::before{background:var(--mint);color:var(--mint-deep)}
+.sky ol.steps li::before{background:var(--sky);color:var(--sky-deep)}
+.lav ol.steps li::before{background:var(--lav);color:var(--lav-deep)}
+.peach ol.steps li::before{background:var(--peach);color:var(--peach-deep)}
+.butter ol.steps li::before{background:var(--butter);color:var(--butter-deep)}
+.rose ol.steps li::before{background:var(--rose);color:var(--rose-deep)}
+.steps b{font-weight:600}
+.steps small{display:block;color:var(--ink-soft);font-size:.86rem;margin-top:2px}
+
+ul.clean{list-style:none;display:flex;flex-direction:column;gap:10px}
+ul.clean li{padding-left:24px;position:relative}
+ul.clean li::before{content:"";position:absolute;left:4px;top:.62em;width:9px;height:9px;border-radius:3px;background:var(--line)}
+.aqua ul.clean li::before{background:var(--aqua-deep)}
+.mint ul.clean li::before{background:var(--mint-deep)}
+.sky ul.clean li::before{background:var(--sky-deep)}
+.lav ul.clean li::before{background:var(--lav-deep)}
+.peach ul.clean li::before{background:var(--peach-deep)}
+.butter ul.clean li::before{background:var(--butter-deep)}
+.rose ul.clean li::before{background:var(--rose-deep)}
+
+/* ---------- Code ---------- */
+pre{background:var(--code-bg);color:var(--code-ink);border-radius:var(--r-sm);padding:16px 18px;overflow-x:auto;font-family:'JetBrains Mono',monospace;font-size:.82rem;line-height:1.6;margin:10px 0}
+code{font-family:'JetBrains Mono',monospace;font-size:.85em;background:#efede7;border-radius:6px;padding:2px 6px}
+pre code{background:none;padding:0;font-size:1em}
+pre .c{color:#9aa3c0}
+
+/* ---------- Hinweisboxen ---------- */
+.note,.warn,.mnemo{border-radius:var(--r-md);padding:14px 18px;margin:14px 0;font-size:.92rem}
+.note{background:var(--sky)}
+.warn{background:var(--rose)}
+.mnemo{background:var(--butter)}
+.note b,.warn b,.mnemo b{font-weight:700}
+.mnemo::before{content:"🧠 Merkbild · ";font-weight:700}
+.warn::before{content:"⚠️ ";font-weight:700}
+
+/* ---------- Tabellen ---------- */
+table{width:100%;border-collapse:separate;border-spacing:0;font-size:.88rem;margin:10px 0}
+th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-family:'Sora';font-size:.78rem;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-soft)}
+tr:last-child td{border-bottom:none}
+thead th:first-child{border-top-left-radius:var(--r-sm)}
+thead th:last-child{border-top-right-radius:var(--r-sm)}
+thead{background:var(--paper)}
+.scroll-x{overflow-x:auto}
+.scroll-x table{min-width:640px}
+
+
+/* ---------- Details ---------- */
+details{border:1.5px solid var(--line);border-radius:var(--r-md);margin:12px 0;background:var(--card)}
+details summary{cursor:pointer;padding:14px 18px;font-weight:600;font-size:.94rem;list-style:none;display:flex;align-items:center;gap:10px}
+details summary::before{content:"+";font-family:'Sora';font-weight:700;width:24px;height:24px;border-radius:8px;background:var(--paper);display:grid;place-items:center;flex-shrink:0}
+details[open] summary::before{content:"–"}
+details .inner{padding:0 18px 18px}
+summary::-webkit-details-marker{display:none}
+
+footer{max-width:1060px;margin:0 auto;padding:30px 24px 60px;color:var(--ink-soft);font-size:.82rem;border-top:1px solid var(--line)}
+footer a{color:var(--ink-soft)}
+
+@media(max-width:820px){
+  .route{grid-template-columns:repeat(2,1fr)}
+  .grid2{grid-template-columns:1fr}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.route a{transition:none}}
+</style>
+</head>
+<body>
+
+<header>
+  <span class="kicker">CNI-Spec 1.1.0 · Kubernetes 1.32+ · RKE2 · OpenShift</span>
+  <h1>CNI:<br>wie Pods <span>ins Netz</span> kommen</h1>
+  <p class="lede">Kubernetes schreibt nur Regeln für das Pod-Netz vor, nicht deren Umsetzung. Neun Abschnitte zum CNI-Vertrag, zum Ablauf beim Anlegen eines Pods, zu den drei Grundmustern zwischen Nodes, zu Flannel, Calico, Cilium und OVN-Kubernetes und zur Fehlersuche.</p>
+</header>
+
+<div class="route">
+  <a href="#einfuehrung"><span class="dot">0</span><span class="t">Worum es geht</span><span class="s">Die Steckdosennorm</span></a>
+  <a href="#aufruf"><span class="dot">1</span><span class="t">Wer ruft wen auf</span><span class="s">kubelet, Runtime, Plugin</span></a>
+  <a href="#vertrag"><span class="dot">2</span><span class="t">Der CNI-Vertrag</span><span class="s">Eingabe, conflist, Verben</span></a>
+  <a href="#add"><span class="dot">3</span><span class="t">ADD Schritt für Schritt</span><span class="s">veth, IPAM</span></a>
+  <a href="#datenpfade"><span class="dot">4</span><span class="t">Datenpfade</span><span class="s">Overlay, Routing, eBPF, MTU</span></a>
+  <a href="#plugins"><span class="dot">5</span><span class="t">Die gängigen Plugins</span><span class="s">Flannel bis OVN-K</span></a>
+  <a href="#auswahl"><span class="dot">6</span><span class="t">Auswahlhilfe</span><span class="s">Welches CNI wann</span></a>
+  <a href="#troubleshooting"><span class="dot">7</span><span class="t">Troubleshooting</span><span class="s">Vorgehen, Befehle, MTU</span></a>
+  <a href="#checkliste"><span class="dot">8</span><span class="t">Checkliste</span><span class="s">Planung und Betrieb</span></a>
+</div>
+
+<nav><div class="wrap">
+  <a href="#einfuehrung">0 · Worum es geht</a>
+  <a href="#aufruf">1 · Aufrufkette</a>
+  <a href="#vertrag">2 · CNI-Vertrag</a>
+  <a href="#add">3 · ADD</a>
+  <a href="#datenpfade">4 · Datenpfade</a>
+  <a href="#plugins">5 · Plugins</a>
+  <a href="#auswahl">6 · Auswahl</a>
+  <a href="#troubleshooting">7 · Troubleshooting</a>
+  <a href="#checkliste">8 · Checkliste</a>
+</div></nav>
+
+<main>
+
+<!-- ================= 0 WORUM ES GEHT ================= -->
+<section id="einfuehrung" class="aqua">
+  <div class="sec-head"><div class="badge">0</div><h2>Worum es geht</h2></div>
+  <p class="sec-sub">Kubernetes schreibt nur drei Regeln für das Pod-Netz vor. <b>Wie</b> sie umgesetzt werden, übernimmt ein CNI-Plugin (Container Network Interface).</p>
+
+  <div class="card">
+    <ul class="clean">
+      <li>Jeder Pod hat eine eigene IP.</li>
+      <li>Pods erreichen sich untereinander ohne NAT, auch über Nodes hinweg.</li>
+      <li>Agents auf einem Node (z. B. kubelet) erreichen alle Pods dieses Nodes.</li>
+    </ul>
+  </div>
+
+  <div class="mnemo"><b>Der CNI-Vertrag ist eine Steckdosennorm.</b> Er legt fest, wie der Stecker aussieht: JSON auf stdin, Umgebungsvariablen, Exit-Code. Was dahinter Strom liefert, ist egal – eine Linux-Bridge, BGP oder eBPF.</div>
+
+  <div class="note"><b>Stand:</b> CNI-Spezifikation 1.1.0, Kubernetes ≥ 1.32. Plugin-Defaults ändern sich zwischen Versionen. Vor dem Einsatz die Doku der eingesetzten Version prüfen.</div>
+</section>
+
+<!-- ================= 1 AUFRUF ================= -->
+<section id="aufruf" class="mint">
+  <div class="sec-head"><div class="badge">1</div><h2>Wer ruft wen auf</h2></div>
+  <p class="sec-sub">Das kubelet ruft kein CNI-Plugin auf. Es spricht per CRI mit der Runtime, und die Runtime führt das Plugin aus.</p>
+
+  <div class="card">
+    <svg viewBox="0 0 860 300" width="100%" style="max-width:840px;display:block;margin:6px auto" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Aufrufkette: Das kubelet ruft per CRI gRPC RunPodSandbox die Container-Runtime (containerd oder CRI-O) auf. Die Runtime erzeugt den Netzwerk-Namespace, der vom Pause-Container gehalten wird, und führt das CNI-Plugin-Binary aus /opt/cni/bin mit JSON auf stdin und CNI-Umgebungsvariablen aus. Das Plugin ruft das IPAM-Plugin, richtet eth0 im Namespace ein und liefert ein Result-JSON auf stdout zurück. Die Runtime meldet die Pod-IP an das kubelet." font-family="Inter, sans-serif">
+      <defs>
+        <marker id="cr-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--mint-deep)"/></marker>
+        <marker id="cr-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--ink-soft)"/></marker>
+      </defs>
+
+      <rect x="20" y="60" width="140" height="60" rx="12" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="90" y="95" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="12.5" fill="var(--ink)">kubelet</text>
+
+      <rect x="260" y="60" width="180" height="60" rx="12" fill="var(--mint)" stroke="var(--mint-deep)" stroke-width="1.6"/>
+      <text x="350" y="86" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="12" fill="var(--mint-deep)">Container-Runtime</text>
+      <text x="350" y="104" text-anchor="middle" font-size="10.5" fill="var(--mint-deep)">containerd / CRI-O</text>
+
+      <rect x="540" y="60" width="170" height="60" rx="12" fill="var(--sky)" stroke="var(--sky-deep)" stroke-width="1.6"/>
+      <text x="625" y="86" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="12" fill="var(--sky-deep)">CNI-Plugin-Binary</text>
+      <text x="625" y="104" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="var(--sky-deep)">/opt/cni/bin/…</text>
+
+      <rect x="750" y="60" width="90" height="60" rx="12" fill="var(--sky)" stroke="var(--sky-deep)" stroke-width="1.6"/>
+      <text x="795" y="95" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="12" fill="var(--sky-deep)">IPAM</text>
+
+      <!-- Hinwege -->
+      <text x="210" y="36" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--mint-deep)">CRI gRPC</text>
+      <text x="210" y="50" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="var(--mint-deep)">RunPodSandbox</text>
+      <path d="M160 78 H256" fill="none" stroke="var(--mint-deep)" stroke-width="1.8" marker-end="url(#cr-a)"/>
+
+      <text x="490" y="36" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--mint-deep)">exec · JSON stdin</text>
+      <text x="490" y="50" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="var(--mint-deep)">CNI_* env</text>
+      <path d="M440 78 H536" fill="none" stroke="var(--mint-deep)" stroke-width="1.8" marker-end="url(#cr-a)"/>
+
+      <text x="730" y="50" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--mint-deep)">ruft</text>
+      <path d="M710 78 H746" fill="none" stroke="var(--mint-deep)" stroke-width="1.8" marker-end="url(#cr-a)"/>
+
+      <!-- Rückwege -->
+      <path d="M536 104 H444" fill="none" stroke="var(--ink-soft)" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#cr-b)"/>
+      <text x="490" y="140" text-anchor="middle" font-size="10.5" fill="var(--ink-soft)">Result-JSON stdout</text>
+      <path d="M256 104 H164" fill="none" stroke="var(--ink-soft)" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#cr-b)"/>
+      <text x="210" y="140" text-anchor="middle" font-size="10.5" fill="var(--ink-soft)">Pod-IP</text>
+
+      <!-- Namespace -->
+      <path d="M350 120 V206" fill="none" stroke="var(--mint-deep)" stroke-width="1.8" marker-end="url(#cr-a)"/>
+      <text x="358" y="176" font-size="10.5" font-weight="600" fill="var(--mint-deep)">erzeugt</text>
+      <rect x="250" y="212" width="200" height="60" rx="12" fill="var(--butter)" stroke="var(--butter-deep)" stroke-width="1.6"/>
+      <text x="350" y="238" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="12" fill="var(--butter-deep)">Netzwerk-Namespace</text>
+      <text x="350" y="256" text-anchor="middle" font-size="10.5" fill="var(--butter-deep)">gehalten vom Pause-Container</text>
+
+      <path d="M625 120 C625 200, 540 242, 456 242" fill="none" stroke="var(--sky-deep)" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#cr-a)"/>
+      <text x="600" y="214" font-size="10.5" fill="var(--sky-deep)">richtet eth0 ein</text>
+    </svg>
+  </div>
+
+  <div class="card">
+    <ul class="clean">
+      <li>Das kubelet spricht per CRI mit der Runtime. Die <b>Runtime</b> liest die CNI-Konfiguration und führt das Plugin aus.</li>
+      <li>Der <b>Pause- bzw. Sandbox-Container</b> hält den Netzwerk-Namespace offen. Alle App-Container des Pods treten diesem Namespace bei. Stirbt ein App-Container, bleiben IP und Interface erhalten.</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h3>Pfade nach Plattform</h3>
+    <div class="scroll-x">
+      <table>
+        <thead><tr><th>Plattform</th><th>CNI-Konfiguration</th><th>CNI-Binaries</th><th>Default-CNI</th></tr></thead>
+        <tbody>
+          <tr><td>Upstream / kubeadm</td><td><code>/etc/cni/net.d/</code></td><td><code>/opt/cni/bin/</code></td><td>keins, muss installiert werden</td></tr>
+          <tr><td>RKE2</td><td><code>/etc/cni/net.d/</code></td><td><code>/opt/cni/bin/</code></td><td>Canal (Flannel VXLAN + Calico-Policy); wählbar: <code>calico</code>, <code>cilium</code>, <code>flannel</code>, <code>none</code></td></tr>
+          <tr><td>k3s</td><td><code>/var/lib/rancher/k3s/agent/etc/cni/net.d/</code></td><td>im k3s-Datenverzeichnis</td><td>Flannel (eingebaut)</td></tr>
+          <tr><td>OpenShift 4.x</td><td><code>/etc/kubernetes/cni/net.d/</code> (Multus), <code>/var/run/multus/cni/net.d/</code></td><td><code>/var/lib/cni/bin/</code></td><td>OVN-Kubernetes, immer über Multus</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="warn"><b>Die Runtime nimmt die lexikographisch erste Datei in <code>net.d</code>.</b> Liegen dort Reste eines alten CNI (z. B. <code>10-flannel.conflist</code> neben <code>05-cilium.conflist</code>), gewinnt die erste. Das ist ein klassischer Fehler nach CNI-Wechseln.</div>
+  </div>
+</section>
+
+<!-- ================= 2 VERTRAG ================= -->
+<section id="vertrag" class="sky">
+  <div class="sec-head"><div class="badge">2</div><h2>Der CNI-Vertrag</h2></div>
+  <p class="sec-sub">Eingabe über Umgebungsvariablen und stdin, Ausgabe als JSON auf stdout, ein Satz fester Verben.</p>
+
+  <div class="card">
+    <h3>2.1 Eingabe</h3>
+    <p>Das Plugin bekommt den <b>Aufrufkontext</b> über Umgebungsvariablen und die <b>Netzwerk-Konfiguration</b> als JSON auf stdin.</p>
+    <div class="scroll-x">
+      <table>
+        <thead><tr><th>Variable</th><th>Inhalt</th></tr></thead>
+        <tbody>
+          <tr><td><code>CNI_COMMAND</code></td><td><code>ADD</code>, <code>DEL</code>, <code>CHECK</code>, <code>GC</code>, <code>STATUS</code>, <code>VERSION</code></td></tr>
+          <tr><td><code>CNI_CONTAINERID</code></td><td>ID der Sandbox</td></tr>
+          <tr><td><code>CNI_NETNS</code></td><td>Pfad zum Netzwerk-Namespace, z. B. <code>/var/run/netns/cni-…</code></td></tr>
+          <tr><td><code>CNI_IFNAME</code></td><td>Interface-Name im Pod, meist <code>eth0</code></td></tr>
+          <tr><td><code>CNI_ARGS</code></td><td>zusätzliche Key-Value-Paare, z. B. <code>K8S_POD_NAMESPACE</code>, <code>K8S_POD_NAME</code></td></tr>
+          <tr><td><code>CNI_PATH</code></td><td>Suchpfad für Plugin-Binaries</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>2.2 Konfiguration (conflist)</h3>
+<pre><code>{
+  "cniVersion": "1.1.0",
+  "cniVersions": ["1.0.0", "1.1.0"],
+  "name": "podnet",
+  "plugins": [
+    {
+      "type": "bridge",
+      "bridge": "cni0",
+      "isGateway": true,
+      "ipMasq": true,
+      "ipam": {
+        "type": "host-local",
+        "ranges": [[{ "subnet": "10.244.1.0/24" }]],
+        "routes": [{ "dst": "0.0.0.0/0" }]
+      }
+    },
+    { "type": "portmap", "capabilities": { "portMappings": true } },
+    { "type": "bandwidth", "capabilities": { "bandwidth": true } }
+  ]
+}</code></pre>
+    <ul class="clean" style="margin-top:12px">
+      <li><code>plugins</code> ist eine <b>Kette</b>. Das erste Plugin richtet das Interface ein, die folgenden ergänzen es (Portmapping, Bandbreite, Tuning). Jedes bekommt das Ergebnis des vorherigen als <code>prevResult</code>.</li>
+      <li><code>cniVersions</code> (neu in 1.1) erlaubt mehrere Versionen. Die Runtime wählt die höchste, die sie unterstützt.</li>
+      <li>Seit Spec 1.0 sind nur noch <b>Listen-Konfigurationen</b> (<code>.conflist</code>) gültig.</li>
+    </ul>
+  </div>
+
+  <div class="mnemo"><b>Die Kette ist ein Fließband.</b> Die erste Station baut das Kabel, jede weitere schraubt etwas dran und reicht das Werkstück (<code>prevResult</code>) weiter.</div>
+
+  <div class="card">
+    <h3>2.3 Verben</h3>
+    <div class="scroll-x">
+      <table>
+        <thead><tr><th>Verb</th><th>Seit Spec</th><th>Zweck</th></tr></thead>
+        <tbody>
+          <tr><td><code>ADD</code></td><td>0.1</td><td>Interface anlegen, IP vergeben, Routen setzen; liefert Result-JSON</td></tr>
+          <tr><td><code>DEL</code></td><td>0.1</td><td>Alles wieder entfernen; <b>muss idempotent sein</b>, also auch funktionieren, wenn Teile fehlen</td></tr>
+          <tr><td><code>VERSION</code></td><td>0.2</td><td>unterstützte Spec-Versionen melden</td></tr>
+          <tr><td><code>CHECK</code></td><td>0.4</td><td>prüfen, ob der Zustand noch dem ADD-Ergebnis entspricht</td></tr>
+          <tr><td><code>GC</code></td><td>1.1</td><td>Runtime übergibt die Liste gültiger Attachments; das Plugin räumt alles andere weg (verwaiste IPAM-Leases, Regeln)</td></tr>
+          <tr><td><code>STATUS</code></td><td>1.1</td><td>Plugin meldet, ob es ADD-Aufrufe annehmen kann</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <ul class="clean" style="margin-top:12px">
+      <li><b>Vor <code>STATUS</code></b> galt: Liegt eine Konfigurationsdatei in <code>net.d</code>, ist das Netz bereit. Mit <code>STATUS</code> kann ein Plugin zum Beispiel melden, dass sein Daemon noch nicht läuft.</li>
+      <li><b><code>GC</code></b> beseitigt das klassische Problem voller IP-Pools durch verwaiste Leases. libcni erzeugt für veraltete, gecachte Attachments zusätzlich synthetische DEL-Aufrufe. Das wirkt auch bei Plugins ohne Spec-1.1-Unterstützung.</li>
+      <li>Multus und OVN-Kubernetes (OpenShift) wurden auf Spec 1.1.0 inklusive <code>STATUS</code>/<code>GC</code> angehoben. Ob die eingesetzte Version das schon enthält, steht in den Release Notes.</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h3>2.4 Manuell testen</h3>
+    <p>Mit <code>cnitool</code> aus dem CNI-Repo, nur auf einer Test-VM:</p>
+<pre><code>sudo ip netns add testns
+sudo CNI_PATH=/opt/cni/bin NETCONFPATH=/etc/cni/net.d cnitool add podnet /var/run/netns/testns
+sudo ip netns exec testns ip addr
+sudo CNI_PATH=/opt/cni/bin NETCONFPATH=/etc/cni/net.d cnitool del podnet /var/run/netns/testns
+sudo ip netns del testns</code></pre>
+  </div>
+</section>
+
+<!-- ================= 3 ADD ================= -->
+<section id="add" class="lav">
+  <div class="sec-head"><div class="badge">3</div><h2>ADD Schritt für Schritt</h2></div>
+  <p class="sec-sub">Am Beispiel <code>bridge</code> mit <code>host-local</code>-IPAM: vom leeren Namespace bis zum Result-JSON.</p>
+
+  <div class="card">
+    <svg viewBox="0 0 860 560" width="100%" style="max-width:840px;display:block;margin:6px auto" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Sequenz des ADD-Aufrufs: Die Runtime legt den Netzwerk-Namespace im Host-Kernel an und ruft das Haupt-Plugin bridge mit ADD auf. Das Plugin legt ein veth-Paar an, verschiebt Ende A in den Pod-Namespace und benennt es in eth0 um, hängt Ende B an die Bridge cni0 und ruft das IPAM-Plugin host-local auf. Dieses schreibt eine Lease-Datei mit Lock gegen parallele Aufrufe und liefert 10.244.1.17/24 mit Gateway 10.244.1.1. Das Plugin setzt IP und Default-Route im Pod-Namespace und gibt das Result-JSON an die Runtime zurück. Die Runtime ruft danach die Kette portmap und bandwidth mit prevResult auf." font-family="Inter, sans-serif">
+      <defs>
+        <marker id="ad-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--lav-deep)"/></marker>
+        <marker id="ad-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--sky-deep)"/></marker>
+        <marker id="ad-c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--ink-soft)"/></marker>
+        <marker id="ad-d" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--mint-deep)"/></marker>
+      </defs>
+
+      <rect x="40" y="16" width="140" height="44" rx="12" fill="var(--mint)" stroke="var(--mint-deep)" stroke-width="1.6"/>
+      <text x="110" y="43" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="12" fill="var(--mint-deep)">Runtime</text>
+      <rect x="255" y="16" width="170" height="44" rx="12" fill="var(--lav)" stroke="var(--lav-deep)" stroke-width="1.6"/>
+      <text x="340" y="35" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="12" fill="var(--lav-deep)">Haupt-Plugin</text>
+      <text x="340" y="51" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="var(--lav-deep)">bridge</text>
+      <rect x="495" y="16" width="150" height="44" rx="12" fill="var(--sky)" stroke="var(--sky-deep)" stroke-width="1.6"/>
+      <text x="570" y="35" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="12" fill="var(--sky-deep)">IPAM</text>
+      <text x="570" y="51" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="var(--sky-deep)">host-local</text>
+      <rect x="705" y="16" width="130" height="44" rx="12" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="770" y="43" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="12" fill="var(--ink)">Host-Kernel</text>
+
+      <path d="M110 60 V545" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="4 4"/>
+      <path d="M340 60 V545" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="4 4"/>
+      <path d="M570 60 V545" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="4 4"/>
+      <path d="M770 60 V545" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="4 4"/>
+
+      <!-- 1 -->
+      <rect x="350" y="76" width="180" height="16" fill="var(--card)"/>
+      <text x="440" y="88" text-anchor="middle" font-size="10.5" fill="var(--mint-deep)">Netzwerk-Namespace anlegen</text>
+      <path d="M112 98 H766" fill="none" stroke="var(--mint-deep)" stroke-width="1.6" marker-end="url(#ad-d)"/>
+      <!-- 2 -->
+      <text x="225" y="126" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--mint-deep)">ADD (JSON stdin, CNI_* env)</text>
+      <path d="M112 136 H336" fill="none" stroke="var(--mint-deep)" stroke-width="1.8" marker-end="url(#ad-d)"/>
+      <!-- 3 -->
+      <rect x="590" y="154" width="150" height="16" fill="var(--card)"/>
+      <text x="665" y="166" text-anchor="middle" font-size="10.5" fill="var(--lav-deep)">veth-Paar anlegen</text>
+      <path d="M342 176 H766" fill="none" stroke="var(--lav-deep)" stroke-width="1.6" marker-end="url(#ad-a)"/>
+      <!-- 4 -->
+      <rect x="585" y="192" width="160" height="16" fill="var(--card)"/>
+      <text x="665" y="204" text-anchor="middle" font-size="10.5" fill="var(--lav-deep)">Ende A → Pod-NS, als eth0</text>
+      <path d="M342 214 H766" fill="none" stroke="var(--lav-deep)" stroke-width="1.6" marker-end="url(#ad-a)"/>
+      <!-- 5 -->
+      <rect x="590" y="230" width="150" height="16" fill="var(--card)"/>
+      <text x="665" y="242" text-anchor="middle" font-size="10.5" fill="var(--lav-deep)">Ende B → Bridge cni0</text>
+      <path d="M342 252 H766" fill="none" stroke="var(--lav-deep)" stroke-width="1.6" marker-end="url(#ad-a)"/>
+      <!-- 6 -->
+      <text x="455" y="280" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--lav-deep)">ADD (IP anfordern)</text>
+      <path d="M342 290 H566" fill="none" stroke="var(--lav-deep)" stroke-width="1.8" marker-end="url(#ad-a)"/>
+      <!-- 7 -->
+      <rect x="480" y="306" width="180" height="40" rx="10" fill="var(--sky)" stroke="var(--sky-deep)" stroke-width="1.4"/>
+      <text x="570" y="323" text-anchor="middle" font-size="10.5" fill="var(--sky-deep)">Lease-Datei schreiben</text>
+      <text x="570" y="338" text-anchor="middle" font-size="10" fill="var(--sky-deep)">Lock gegen parallele ADDs</text>
+      <!-- 8 -->
+      <text x="455" y="370" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="var(--sky-deep)">10.244.1.17/24, GW 10.244.1.1</text>
+      <path d="M568 380 H344" fill="none" stroke="var(--sky-deep)" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#ad-b)"/>
+      <!-- 9 -->
+      <rect x="575" y="398" width="180" height="16" fill="var(--card)"/>
+      <text x="665" y="410" text-anchor="middle" font-size="10.5" fill="var(--lav-deep)">IP + Default-Route im Pod-NS</text>
+      <path d="M342 420 H766" fill="none" stroke="var(--lav-deep)" stroke-width="1.6" marker-end="url(#ad-a)"/>
+      <!-- 10 -->
+      <text x="225" y="446" text-anchor="middle" font-size="10.5" fill="var(--ink-soft)">Result-JSON</text>
+      <text x="225" y="460" text-anchor="middle" font-size="10" fill="var(--ink-soft)">interfaces, ips, routes</text>
+      <path d="M338 470 H114" fill="none" stroke="var(--ink-soft)" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#ad-c)"/>
+      <!-- 11 -->
+      <rect x="25" y="488" width="290" height="40" rx="10" fill="var(--mint)" stroke="var(--mint-deep)" stroke-width="1.4"/>
+      <text x="170" y="505" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--mint-deep)">Kette: portmap, bandwidth …</text>
+      <text x="170" y="520" text-anchor="middle" font-size="10" fill="var(--mint-deep)">jeweils mit prevResult</text>
+    </svg>
+  </div>
+
+  <div class="card">
+    <h3>3.1 veth-Paar</h3>
+    <p>Ein <b>veth-Paar</b> ist ein virtuelles Kabel mit zwei Enden. Ein Ende liegt im Pod als <code>eth0</code>, das andere im Host-Namespace als <code>veth…</code>, <code>cali…</code> oder <code>lxc…</code>, je nach Plugin.</p>
+<pre><code><span class="c"># Host-Seite</span>
+ip -br link show type veth
+
+<span class="c"># Zuordnung Pod-Interface ↔ Host-Interface über ifindex</span>
+kubectl exec &lt;pod&gt; -- cat /sys/class/net/eth0/iflink     <span class="c"># z. B. 42</span>
+ip -o link | awk -F': ' '$1==42 {print $2}'</code></pre>
+  </div>
+
+  <div class="card">
+    <h3>3.2 IPAM</h3>
+    <div class="scroll-x">
+      <table>
+        <thead><tr><th>IPAM</th><th>Funktionsweise</th><th>Typisch bei</th></tr></thead>
+        <tbody>
+          <tr><td><code>host-local</code></td><td>Leases als Dateien unter <code>/var/lib/cni/networks/&lt;name&gt;/</code></td><td>Flannel, Bridge-Setups</td></tr>
+          <tr><td>Calico IPAM</td><td>IP-Blöcke (Default /26) pro Node, verwaltet über die Calico-Datenbank (CRDs)</td><td>Calico</td></tr>
+          <tr><td>Cilium IPAM</td><td><code>cluster-pool</code> (eigene PodCIDRs), <code>kubernetes</code> (Node-<code>podCIDR</code>) oder Cloud-ENI</td><td>Cilium</td></tr>
+          <tr><td>OVN-K</td><td>Pro Node ein Subnetz aus <code>clusterNetwork</code> (Default /23 pro Node in OpenShift)</td><td>OpenShift</td></tr>
+          <tr><td><code>whereabouts</code></td><td>clusterweit über CRDs</td><td>Multus-Zweitnetze</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="note"><b>Subnetzgröße begrenzt Pods pro Node:</b> Bei festen Node-Subnetzen (<code>host-local</code>, OVN-K, Cilium <code>kubernetes</code>) reicht ein /24 mit 254 Adressen für <code>maxPods: 110</code>, ein /26 nicht. Calico ist die Ausnahme: Ist ein /26-Block voll, holt sich der Node einen weiteren Block aus dem Pool. Ist der Pool insgesamt voll, bleiben neue Pods in <code>ContainerCreating</code> hängen.</div>
+  </div>
+</section>
+
+<!-- ================= 4 DATENPFADE ================= -->
+<section id="datenpfade" class="peach">
+  <div class="sec-head"><div class="badge">4</div><h2>Datenpfade</h2></div>
+  <p class="sec-sub">Ein CNI-Plugin beantwortet zwei Fragen: <b>lokal</b>, wie ein Paket vom Pod auf den Host kommt (veth plus Bridge oder Routing), und <b>über Nodes</b>, wie es den Node des Ziel-Pods findet. Für die zweite Frage gibt es drei Grundmuster.</p>
+
+  <div class="card">
+    <h3>4.1 Overlay (Kapselung)</h3>
+    <svg viewBox="0 0 860 310" width="100%" style="max-width:840px;display:block;margin:6px auto" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Overlay: Pod A mit 10.244.1.5 auf Node 1 schickt über veth und Tunnel-Device ein Paket an Pod B mit 10.244.2.8 auf Node 2. Das Pod-Paket wird in ein äußeres Paket mit Node-Adressen 192.168.10.11 nach 192.168.10.12 eingepackt. Das Underlay sieht nur die Node-IPs." font-family="Inter, sans-serif">
+      <defs>
+        <marker id="ov-p" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--peach-deep)"/></marker>
+      </defs>
+
+      <rect x="20" y="20" width="290" height="250" rx="16" fill="var(--paper)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="38" y="44" font-family="Sora,sans-serif" font-weight="700" font-size="12" fill="var(--ink)">Node 1</text>
+      <text x="292" y="44" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="10" fill="var(--ink-soft)">192.168.10.11</text>
+      <rect x="45" y="60" width="240" height="44" rx="10" fill="var(--card)" stroke="var(--peach-deep)" stroke-width="1.4"/>
+      <text x="165" y="80" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--ink)">Pod A</text>
+      <text x="165" y="96" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="var(--ink-soft)">10.244.1.5</text>
+      <rect x="45" y="130" width="240" height="32" rx="10" fill="var(--card)" stroke="var(--line)" stroke-width="1.4"/>
+      <text x="165" y="151" text-anchor="middle" font-size="11" fill="var(--ink)">veth</text>
+      <rect x="45" y="200" width="240" height="44" rx="10" fill="var(--peach)" stroke="var(--peach-deep)" stroke-width="1.4"/>
+      <text x="165" y="226" text-anchor="middle" font-size="11" font-weight="600" fill="var(--peach-deep)">cni0 / Tunnel-Device</text>
+      <path d="M165 104 V126" fill="none" stroke="var(--peach-deep)" stroke-width="1.5" marker-end="url(#ov-p)"/>
+      <path d="M165 162 V196" fill="none" stroke="var(--peach-deep)" stroke-width="1.5" marker-end="url(#ov-p)"/>
+
+      <rect x="550" y="20" width="290" height="250" rx="16" fill="var(--paper)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="568" y="44" font-family="Sora,sans-serif" font-weight="700" font-size="12" fill="var(--ink)">Node 2</text>
+      <text x="822" y="44" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="10" fill="var(--ink-soft)">192.168.10.12</text>
+      <rect x="575" y="60" width="240" height="44" rx="10" fill="var(--card)" stroke="var(--peach-deep)" stroke-width="1.4"/>
+      <text x="695" y="80" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--ink)">Pod B</text>
+      <text x="695" y="96" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="var(--ink-soft)">10.244.2.8</text>
+      <rect x="575" y="130" width="240" height="32" rx="10" fill="var(--card)" stroke="var(--line)" stroke-width="1.4"/>
+      <text x="695" y="151" text-anchor="middle" font-size="11" fill="var(--ink)">veth</text>
+      <rect x="575" y="200" width="240" height="44" rx="10" fill="var(--peach)" stroke="var(--peach-deep)" stroke-width="1.4"/>
+      <text x="695" y="226" text-anchor="middle" font-size="11" font-weight="600" fill="var(--peach-deep)">Tunnel-Device</text>
+      <path d="M695 196 V166" fill="none" stroke="var(--peach-deep)" stroke-width="1.5" marker-end="url(#ov-p)"/>
+      <path d="M695 130 V108" fill="none" stroke="var(--peach-deep)" stroke-width="1.5" marker-end="url(#ov-p)"/>
+
+      <!-- Umschlag -->
+      <rect x="335" y="64" width="190" height="130" rx="10" fill="var(--butter)" stroke="var(--butter-deep)" stroke-width="1.4"/>
+      <text x="430" y="84" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--butter-deep)">äußerer Header</text>
+      <text x="430" y="100" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" fill="var(--butter-deep)">192.168.10.11 → .12</text>
+      <rect x="350" y="114" width="160" height="62" rx="8" fill="var(--card)" stroke="var(--butter-deep)" stroke-width="1"/>
+      <text x="430" y="136" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--ink)">innen: Pod-Paket</text>
+      <text x="430" y="154" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" fill="var(--ink-soft)">10.244.1.5 →</text>
+      <text x="430" y="168" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" fill="var(--ink-soft)">10.244.2.8</text>
+
+      <path d="M285 222 H571" fill="none" stroke="var(--peach-deep)" stroke-width="2" marker-end="url(#ov-p)"/>
+      <text x="430" y="244" text-anchor="middle" font-size="10.5" fill="var(--peach-deep)">Underlay</text>
+
+      <text x="430" y="296" text-anchor="middle" font-size="11.5" fill="var(--ink-soft)">Das Underlay liest nur den äußeren Umschlag.</text>
+    </svg>
+    <p>Das Pod-Paket wird in ein Node-zu-Node-Paket eingepackt. Das Underlay kennt nur die Node-IPs.</p>
+    <div class="grid2" style="margin-top:14px">
+      <div><p><b>Vorteil</b></p><p>Funktioniert in jedem L3-Netz, ohne Mitwirkung der Netzwerk-Abteilung.</p></div>
+      <div><p><b>Nachteil</b></p><p>Overhead pro Paket, MTU sinkt, Debugging mit <code>tcpdump</code> wird schwerer.</p></div>
+    </div>
+  </div>
+
+  <div class="mnemo"><b>Ein Brief im Brief.</b> Die Post (das Underlay) liest nur den äußeren Umschlag.</div>
+
+  <div class="card">
+    <h3>4.2 Natives Routing (BGP oder direkte Routen)</h3>
+    <p>Jeder Node meldet sein Pod-Subnetz:</p>
+    <ul class="clean" style="margin-top:12px">
+      <li>per <b>BGP</b> an die anderen Nodes und optional an die Router im Rechenzentrum (Calico, Cilium mit BGP-Control-Plane), oder</li>
+      <li>über <b>direkte Routen</b>, wenn alle Nodes im selben L2-Segment liegen (Flannel <code>host-gw</code>, Cilium <code>autoDirectNodeRoutes</code>).</li>
+    </ul>
+<pre><code><span class="c"># auf Node 1: Route zum Pod-Subnetz von Node 2</span>
+ip route | grep 10.244.2.0
+<span class="c"># 10.244.2.0/24 via 192.168.10.12 dev ens192 proto bird</span></code></pre>
+    <div class="grid2" style="margin-top:14px">
+      <div><p><b>Vorteil</b></p><p>Kein Overhead, Pod-IPs sind im Netz sichtbar.</p></div>
+      <div><p><b>Nachteil</b></p><p>Das Underlay muss die Pod-Routen kennen oder L2-flach sein. BGP-Full-Mesh skaliert mit n·(n−1)/2 Sessions. Ab mittlerer Clustergröße braucht es Route Reflectors.</p></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>4.3 eBPF-Datenpfad</h3>
+    <p>eBPF-Programme hängen an tc- und XDP-Hooks der Interfaces. Sie übernehmen, was sonst iptables bzw. nftables erledigt: Service-Load-Balancing, NetworkPolicy, NAT.</p>
+    <div class="note"><b>Kein drittes Transportmuster:</b> Overlay oder natives Routing braucht es für den Node-zu-Node-Weg trotzdem. eBPF ersetzt den <b>Filter- und Weiterleitungspfad auf dem Node</b>, nicht die Frage nach dem Weg zwischen den Nodes.</div>
+  </div>
+
+  <div class="card">
+    <h3>4.4 Kapselungs-Overhead und MTU</h3>
+    <div class="scroll-x">
+      <table>
+        <thead><tr><th>Verfahren</th><th>Overhead (IPv4-Underlay)</th><th>Pod-MTU bei Host-MTU 1500</th></tr></thead>
+        <tbody>
+          <tr><td>keine (natives Routing)</td><td>0</td><td>1500</td></tr>
+          <tr><td>IP-in-IP</td><td>20 Byte</td><td>1480</td></tr>
+          <tr><td>VXLAN</td><td>50 Byte</td><td>1450</td></tr>
+          <tr><td>Geneve</td><td>50 Byte + Optionen</td><td>≤ 1450</td></tr>
+          <tr><td>OVN-Kubernetes (Geneve)</td><td>100 Byte reserviert</td><td>1400</td></tr>
+          <tr><td>WireGuard</td><td>60 Byte (IPv4) / 80 Byte (IPv6)</td><td>1440 / 1420</td></tr>
+          <tr><td>VXLAN + IPsec / WireGuard</td><td>additiv</td><td>entsprechend kleiner</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Ist die Pod-MTU zu groß, scheitert die Pfad-MTU-Erkennung. Pakete mit gesetztem DF-Bit werden verworfen, und die nötige ICMP-Meldung „Fragmentation needed“ kommt nicht an, wenn Firewalls ICMP filtern.</p>
+    <div class="warn"><b>Typisches Symptom:</b> Ping und kleine Requests funktionieren. TLS-Handshakes, große HTTP-Antworten oder <code>git clone</code> hängen.</div>
+  </div>
+</section>
+
+<!-- ================= 5 PLUGINS ================= -->
+<section id="plugins" class="butter">
+  <div class="sec-head"><div class="badge">5</div><h2>Die gängigen Plugins</h2></div>
+  <p class="sec-sub">Flannel, Calico, Cilium und OVN-Kubernetes im Vergleich, danach die Eigenheiten der einzelnen Plugins.</p>
+
+  <div class="card">
+    <div class="scroll-x">
+      <table>
+        <thead><tr><th></th><th>Flannel</th><th>Calico</th><th>Cilium</th><th>OVN-Kubernetes</th></tr></thead>
+        <tbody>
+          <tr><td><b>Node-zu-Node</b></td><td>VXLAN (Default), <code>host-gw</code>, WireGuard</td><td>IP-in-IP (Default), VXLAN, nativ per BGP; jeweils <code>Always</code> oder <code>CrossSubnet</code></td><td>VXLAN (Default), Geneve, natives Routing</td><td>Geneve</td></tr>
+          <tr><td><b>Datenpfad</b></td><td>Linux-Bridge + iptables</td><td>iptables, nftables oder eBPF</td><td>eBPF</td><td>Open vSwitch (OVS)</td></tr>
+          <tr><td><b>NetworkPolicy</b></td><td><b>nein</b></td><td>ja, plus eigene <code>GlobalNetworkPolicy</code></td><td>ja, plus L7 (<code>CiliumNetworkPolicy</code>)</td><td>ja, plus <code>AdminNetworkPolicy</code></td></tr>
+          <tr><td><b>kube-proxy-Ersatz</b></td><td>nein</td><td>mit eBPF-Datenpfad</td><td>ja</td><td>ja (OVN-Load-Balancer)</td></tr>
+          <tr><td><b>Observability</b></td><td>–</td><td>Flow-Logs mit Goldmane und Whisker (Open Source seit 3.30)</td><td>Hubble</td><td>OVN-Tracing, <code>ovnkube-trace</code></td></tr>
+          <tr><td><b>Typisch</b></td><td>k3s, Lab</td><td>RKE2 (als Canal/Calico), On-Prem mit BGP</td><td>Performance, L7-Policy, Observability</td><td>OpenShift (Default seit 4.12, einziges SDN ab 4.17)</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>5.1 Flannel und Canal</h3>
+    <p>Flannel macht nur Konnektivität und keine NetworkPolicy. NetworkPolicy-Objekte werden ohne Fehler angenommen, aber <b>nicht durchgesetzt</b>.</p>
+    <p style="margin-top:10px"><b>Canal</b> ist Flannel für das Routing plus Calico (Felix) für die Policy. Das ist der RKE2-Default.</p>
+<pre><code><span class="c"># RKE2: CNI-Auswahl</span>
+cat /etc/rancher/rke2/config.yaml
+<span class="c"># cni: canal | calico | cilium | flannel | none</span></code></pre>
+  </div>
+
+  <div class="card">
+    <h3>5.2 Calico: Kapselung prüfen</h3>
+    <p>Der Default hängt von der Installationsmethode ab. Operator und Manifeste setzen standardmäßig IP-in-IP. In vielen Doku-Beispielen steht <code>VXLANCrossSubnet</code>. Was tatsächlich läuft, zeigt der IPPool:</p>
+<pre><code>kubectl get ippools.crd.projectcalico.org -o custom-columns=NAME:.metadata.name,CIDR:.spec.cidr,IPIP:.spec.ipipMode,VXLAN:.spec.vxlanMode</code></pre>
+    <table>
+      <thead><tr><th><code>ipipMode</code> / <code>vxlanMode</code></th><th>Verhalten</th></tr></thead>
+      <tbody>
+        <tr><td><code>Always</code></td><td>immer kapseln</td></tr>
+        <tr><td><code>CrossSubnet</code></td><td>nur zwischen Nodes in verschiedenen Subnetzen kapseln, im selben Subnetz nativ routen</td></tr>
+        <tr><td><code>Never</code> (beide)</td><td>rein nativ; das Underlay muss die Pod-Routen per BGP kennen</td></tr>
+      </tbody>
+    </table>
+    <div class="note"><b>Nach der Installation den IPPool direkt ändern.</b> Der Kapselungsmodus ist eine IPPool-Einstellung. Laut Tigera-Doku werden Änderungen an <code>ipPools</code> in der <code>Installation</code>-CR nach der Installation nicht übernommen; bei Manifest-Installationen wirkt <code>CALICO_IPV4POOL_*</code> nur beim ersten Anlegen. Änderungen also per <code>kubectl</code> oder <code>calicoctl</code> am IPPool selbst.</div>
+  </div>
+
+  <div class="card">
+    <h3>5.3 Cilium: Modi</h3>
+<pre><code><span class="c"># Helm-Values (Ausschnitt)</span>
+routingMode: tunnel          <span class="c"># oder: native</span>
+tunnelProtocol: vxlan        <span class="c"># oder: geneve</span>
+<span class="c"># bei native:</span>
+<span class="c"># ipv4NativeRoutingCIDR: 10.0.0.0/8</span>
+<span class="c"># autoDirectNodeRoutes: true     # nur bei gemeinsamem L2</span>
+kubeProxyReplacement: true</code></pre>
+<pre><code>cilium status
+cilium config view | grep -E 'routing-mode|tunnel-protocol|kube-proxy-replacement'</code></pre>
+  </div>
+
+  <div class="card">
+    <h3>5.4 OpenShift: OVN-Kubernetes und Multus</h3>
+    <ul class="clean">
+      <li><b>OVN-Kubernetes</b> ist das einzige Standard-SDN. OpenShift SDN wurde mit 4.17 entfernt. Der Datenpfad läuft über Open vSwitch, Node-zu-Node über Geneve. Konfiguriert wird über <code>network.operator.openshift.io/cluster</code>.</li>
+      <li><b>Multus</b> ist auf OpenShift immer aktiv. Es ist ein <b>Meta-Plugin</b>, das andere CNI-Plugins aufruft: zuerst das Default-Netz (OVN-K), dann optional Zweitnetze über eine <code>NetworkAttachmentDefinition</code> (macvlan, ipvlan, SR-IOV, Bridge für OpenShift Virtualization).</li>
+      <li><b>Zertifizierte Drittanbieter-CNIs</b> wie Isovalent Networking for Kubernetes (Cilium) oder Calico Enterprise ersetzen OVN-K als Default-Netz. Multus bleibt davor.</li>
+    </ul>
+<pre><code>oc get network.operator.openshift.io cluster -o jsonpath='{.spec.defaultNetwork.type}{"\n"}'
+oc get network.config.openshift.io cluster -o jsonpath='{.status.clusterNetworkMTU}{"\n"}'
+oc get net-attach-def -A</code></pre>
+  </div>
+
+  <div class="mnemo"><b>Multus ist der Verteilerkasten.</b> Er selbst liefert keinen Strom, sondern steckt das Default-Netz und alle Zweitnetze nacheinander an.</div>
+</section>
+
+<!-- ================= 6 AUSWAHL ================= -->
+<section id="auswahl" class="rose">
+  <div class="sec-head"><div class="badge">6</div><h2>Auswahlhilfe</h2></div>
+  <p class="sec-sub">Oft entscheidet die Plattform. Wo freie Wahl besteht, entscheiden NetworkPolicy, BGP und der Wunsch nach L7 und Observability.</p>
+
+  <div class="card">
+    <svg viewBox="0 0 860 490" width="100%" style="max-width:840px;display:block;margin:6px auto" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Auswahl: Auf OpenShift OVN-Kubernetes oder ein zertifiziertes Drittanbieter-CNI. Auf RKE2 bei reiner NetworkPolicy Canal als Default, bei BGP Calico, bei eBPF, L7 oder Observability Cilium. Bei freier Wahl: ohne NetworkPolicy, nur im Lab, Flannel. Mit NetworkPolicy und BGP zum Rechenzentrum Calico mit BGP oder Cilium BGP Control Plane. Ohne BGP: Wer L7-Policy, Hubble oder kube-proxy-Ersatz will, nimmt Cilium, sonst Calico mit VXLAN oder IP-in-IP." font-family="Inter, sans-serif">
+      <defs>
+        <marker id="aw-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--ink-soft)"/></marker>
+        <marker id="aw-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--mint-deep)"/></marker>
+      </defs>
+
+      <!-- OpenShift -->
+      <rect x="20" y="20" width="130" height="50" rx="25" fill="var(--rose)" stroke="var(--rose-deep)" stroke-width="1.6"/>
+      <text x="85" y="50" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="12" fill="var(--rose-deep)">OpenShift</text>
+      <path d="M150 45 H176" fill="none" stroke="var(--ink-soft)" stroke-width="1.5" marker-end="url(#aw-a)"/>
+      <rect x="180" y="24" width="660" height="42" rx="10" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="196" y="50" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--ink)">OVN-Kubernetes</text>
+      <text x="320" y="50" font-size="11" fill="var(--ink-soft)">oder zertifiziertes Drittanbieter-CNI (z. B. Isovalent, Calico Enterprise)</text>
+
+      <path d="M20 88 H840" stroke="var(--line)" stroke-width="1.2"/>
+
+      <!-- RKE2 -->
+      <rect x="20" y="148" width="130" height="50" rx="25" fill="var(--rose)" stroke="var(--rose-deep)" stroke-width="1.6"/>
+      <text x="85" y="178" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="12" fill="var(--rose-deep)">RKE2</text>
+      <path d="M140 158 C160 158, 160 124, 176 124" fill="none" stroke="var(--ink-soft)" stroke-width="1.5" marker-end="url(#aw-a)"/>
+      <path d="M150 173 H176" fill="none" stroke="var(--ink-soft)" stroke-width="1.5" marker-end="url(#aw-a)"/>
+      <path d="M140 188 C160 188, 160 222, 176 222" fill="none" stroke="var(--ink-soft)" stroke-width="1.5" marker-end="url(#aw-a)"/>
+      <rect x="180" y="104" width="660" height="40" rx="10" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="196" y="129" font-size="11" fill="var(--ink-soft)">nur NetworkPolicy</text>
+      <text x="420" y="129" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--ink)">Canal (RKE2-Default)</text>
+      <rect x="180" y="153" width="660" height="40" rx="10" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="196" y="178" font-size="11" fill="var(--ink-soft)">BGP mit dem RZ-Netz</text>
+      <text x="420" y="178" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--ink)">Calico</text>
+      <rect x="180" y="202" width="660" height="40" rx="10" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="196" y="227" font-size="11" fill="var(--ink-soft)">eBPF, L7, Observability</text>
+      <text x="420" y="227" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--ink)">Cilium</text>
+
+      <path d="M20 262 H840" stroke="var(--line)" stroke-width="1.2"/>
+
+      <!-- Freie Wahl -->
+      <rect x="20" y="300" width="130" height="50" rx="25" fill="var(--rose)" stroke="var(--rose-deep)" stroke-width="1.6"/>
+      <text x="85" y="330" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="12" fill="var(--rose-deep)">Freie Wahl</text>
+      <path d="M150 325 H176" fill="none" stroke="var(--ink-soft)" stroke-width="1.5" marker-end="url(#aw-a)"/>
+
+      <rect x="180" y="300" width="170" height="50" rx="25" fill="var(--sky)" stroke="var(--sky-deep)" stroke-width="1.6"/>
+      <text x="265" y="330" text-anchor="middle" font-size="11" font-weight="600" fill="var(--sky-deep)">NetworkPolicy nötig?</text>
+      <path d="M265 350 V412" fill="none" stroke="var(--ink-soft)" stroke-width="1.5" marker-end="url(#aw-a)"/>
+      <text x="272" y="386" font-size="10.5" font-weight="600" fill="var(--ink-soft)">nein</text>
+      <rect x="180" y="418" width="170" height="44" rx="10" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="265" y="436" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--ink)">Flannel</text>
+      <text x="265" y="452" text-anchor="middle" font-size="10" fill="var(--ink-soft)">nur Lab</text>
+
+      <path d="M350 325 H386" fill="none" stroke="var(--mint-deep)" stroke-width="1.6" marker-end="url(#aw-b)"/>
+      <text x="360" y="317" font-size="10.5" font-weight="600" fill="var(--mint-deep)">ja</text>
+      <rect x="390" y="300" width="160" height="50" rx="25" fill="var(--sky)" stroke="var(--sky-deep)" stroke-width="1.6"/>
+      <text x="470" y="330" text-anchor="middle" font-size="11" font-weight="600" fill="var(--sky-deep)">BGP mit RZ-Netz?</text>
+      <path d="M470 350 V412" fill="none" stroke="var(--mint-deep)" stroke-width="1.6" marker-end="url(#aw-b)"/>
+      <text x="477" y="386" font-size="10.5" font-weight="600" fill="var(--mint-deep)">ja</text>
+      <rect x="390" y="418" width="160" height="56" rx="10" fill="var(--card)" stroke="var(--mint-deep)" stroke-width="1.4"/>
+      <text x="470" y="440" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11" fill="var(--ink)">Calico mit BGP</text>
+      <text x="470" y="458" text-anchor="middle" font-size="10" fill="var(--ink-soft)">oder Cilium BGP CP</text>
+
+      <path d="M550 325 H586" fill="none" stroke="var(--ink-soft)" stroke-width="1.5" marker-end="url(#aw-a)"/>
+      <text x="556" y="317" font-size="10.5" font-weight="600" fill="var(--ink-soft)">nein</text>
+      <rect x="590" y="294" width="250" height="62" rx="31" fill="var(--sky)" stroke="var(--sky-deep)" stroke-width="1.6"/>
+      <text x="715" y="320" text-anchor="middle" font-size="11" font-weight="600" fill="var(--sky-deep)">L7-Policy, Hubble,</text>
+      <text x="715" y="337" text-anchor="middle" font-size="11" font-weight="600" fill="var(--sky-deep)">kube-proxy-Ersatz gewünscht?</text>
+      <path d="M650 356 V412" fill="none" stroke="var(--mint-deep)" stroke-width="1.6" marker-end="url(#aw-b)"/>
+      <text x="630" y="388" font-size="10.5" font-weight="600" fill="var(--mint-deep)">ja</text>
+      <rect x="590" y="418" width="115" height="44" rx="10" fill="var(--card)" stroke="var(--mint-deep)" stroke-width="1.4"/>
+      <text x="647" y="445" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--ink)">Cilium</text>
+      <path d="M780 356 V412" fill="none" stroke="var(--ink-soft)" stroke-width="1.5" marker-end="url(#aw-a)"/>
+      <text x="788" y="388" font-size="10.5" font-weight="600" fill="var(--ink-soft)">nein</text>
+      <rect x="715" y="418" width="125" height="44" rx="10" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="777" y="436" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11" fill="var(--ink)">Calico</text>
+      <text x="777" y="452" text-anchor="middle" font-size="10" fill="var(--ink-soft)">VXLAN / IP-in-IP</text>
+    </svg>
+  </div>
+
+  <div class="card">
+    <div class="scroll-x">
+      <table>
+        <thead><tr><th>Kriterium</th><th>Frage</th></tr></thead>
+        <tbody>
+          <tr><td><b>Underlay</b></td><td>Gibt es BGP-fähige Router und eine Netzwerk-Abteilung, die mitspielt?</td></tr>
+          <tr><td><b>Policy</b></td><td>Reicht L3/L4-NetworkPolicy, oder braucht es L7 (HTTP-Pfade, DNS-Namen)?</td></tr>
+          <tr><td><b>Kernel</b></td><td>Ist der Kernel aktuell genug für eBPF? Bei RHEL/RHCOS ist er vom Hersteller vorgegeben.</td></tr>
+          <tr><td><b>Betrieb</b></td><td>Gibt es eBPF- und BGP-Know-how im Team für das Debugging?</td></tr>
+          <tr><td><b>Wechselkosten</b></td><td>Ein CNI-Wechsel im laufenden Cluster ist ein Migrationsprojekt, keine Konfigurationsänderung.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 7 TROUBLESHOOTING ================= -->
+<section id="troubleshooting" class="mint">
+  <div class="sec-head"><div class="badge">7</div><h2>Troubleshooting</h2></div>
+  <p class="sec-sub">Zwei Einstiege: Der Pod startet nicht, oder er läuft, aber Verbindungen hängen.</p>
+
+  <div class="grid2">
+    <div class="card">
+      <h3>Pod hängt in <code>ContainerCreating</code></h3>
+      <ol class="steps">
+        <li><div><b>Events lesen</b><small><code>kubectl describe pod</code> → <code>FailedCreatePodSandBox</code></small></div></li>
+        <li><div><b>Runtime-Logs lesen</b><small><code>journalctl -u containerd</code> bzw. <code>crio</code> – das kubelet sieht nur die Meldung der Runtime</small></div></li>
+        <li><div><b>Meldung zuordnen</b><small>siehe Tabelle unten</small></div></li>
+      </ol>
+    </div>
+    <div class="card">
+      <h3>Pod läuft, Verbindungen hängen</h3>
+      <ol class="steps">
+        <li><div><b>MTU prüfen</b><small>Ping mit DF-Bit, siehe 7.3</small></div></li>
+        <li><div><b>NetworkPolicy prüfen</b><small>Wird sie überhaupt durchgesetzt? Was erlaubt sie?</small></div></li>
+        <li><div><b>Routen und Tunnel prüfen</b><small>Routen zum Pod-Subnetz, Tunnel-Ports in der Firewall</small></div></li>
+      </ol>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>7.1 Meldung → Ursache</h3>
+    <div class="scroll-x">
+      <table>
+        <thead><tr><th>Meldung in den Runtime-Logs</th><th>Ursache</th></tr></thead>
+        <tbody>
+          <tr><td><code>no networks found</code> / <code>not initialized</code></td><td>CNI-Konfiguration fehlt, CNI-DaemonSet läuft nicht</td></tr>
+          <tr><td><code>failed to allocate</code> / <code>no IP addresses available</code></td><td>IPAM-Pool voll, verwaiste Leases</td></tr>
+          <tr><td><code>plugin not found</code></td><td>Binary fehlt im CNI-Bin-Verzeichnis</td></tr>
+          <tr><td><code>timeout</code> / <code>connection refused</code> zum CNI-Daemon</td><td>CNI-Agent-Pod auf dem Node prüfen</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>7.2 Befehle</h3>
+<pre><code><span class="c"># Events</span>
+kubectl describe pod &lt;pod&gt; | sed -n '/Events/,$p'
+
+<span class="c"># Runtime-Logs (das kubelet sieht nur die Fehlermeldung der Runtime)</span>
+journalctl -u containerd --since "10 min ago" | grep -i cni     <span class="c"># RKE2: -u rke2-agent bzw. rke2-server</span>
+journalctl -u crio --since "10 min ago" | grep -i cni           <span class="c"># OpenShift</span>
+
+<span class="c"># Node ohne SSH: Debug-Pod</span>
+kubectl debug node/&lt;node&gt; -it --image=nicolaka/netshoot
+<span class="c">#   im Debug-Pod: chroot /host  (für Host-Dateien)</span>
+oc debug node/&lt;node&gt;   <span class="c"># OpenShift; danach: chroot /host</span>
+
+<span class="c"># CNI-Konfiguration und Binaries</span>
+ls -l /etc/cni/net.d/ /opt/cni/bin/
+
+<span class="c"># CNI-Agent auf dem Node</span>
+kubectl get pods -A -o wide --field-selector spec.nodeName=&lt;node&gt; | grep -Ei 'calico|cilium|flannel|canal|ovnkube'
+
+<span class="c"># host-local: belegte Leases zählen</span>
+ls /var/lib/cni/networks/&lt;name&gt;/ | wc -l</code></pre>
+    <p>Das Image des Pods enthält oft kein <code>ip</code>- oder <code>ping</code>-Binary. Für Netzwerktests deshalb einen ephemeren Debug-Container nutzen:</p>
+<pre><code>kubectl debug -it &lt;pod&gt; --image=nicolaka/netshoot --target=&lt;container&gt;</code></pre>
+  </div>
+
+  <div class="card">
+    <h3>7.3 MTU testen</h3>
+<pre><code><span class="c"># Aus einem Pod zu einem Pod auf einem anderen Node</span>
+<span class="c"># Payload = Pod-MTU − 28 (20 IP + 8 ICMP); -M do setzt das DF-Bit</span>
+ping -M do -s 1422 &lt;pod-ip-auf-anderem-node&gt;   <span class="c"># Pod-MTU 1450: muss funktionieren</span>
+ping -M do -s 1423 &lt;pod-ip-auf-anderem-node&gt;   <span class="c"># muss mit "message too long" scheitern</span>
+
+<span class="c"># Pfad-MTU ermitteln</span>
+tracepath &lt;ziel&gt;
+
+<span class="c"># Ist-Werte</span>
+kubectl exec &lt;pod&gt; -- cat /sys/class/net/eth0/mtu
+ip -d link show | grep -E 'vxlan|geneve|tunl0|wireguard' -A1</code></pre>
+  </div>
+
+  <div class="card">
+    <h3>7.4 Typische Fehlerbilder</h3>
+    <div class="scroll-x">
+      <table>
+        <thead><tr><th>Symptom</th><th>Ursache</th><th>Abhilfe</th></tr></thead>
+        <tbody>
+          <tr><td><code>network plugin is not ready: cni config uninitialized</code></td><td>CNI-DaemonSet noch nicht gestartet, <code>net.d</code> leer</td><td>CNI-Pods auf dem Node prüfen (Tolerations, Image-Pull)</td></tr>
+          <tr><td>Nach CNI-Wechsel landen Pods im alten Netz</td><td>alte Datei in <code>net.d</code> gewinnt lexikographisch</td><td>alte Konfigurationsdateien entfernen, Runtime neu starten</td></tr>
+          <tr><td><code>no IP addresses available in range set</code></td><td>Pool voll, oft verwaiste Leases</td><td>Leases ohne passende Sandbox entfernen; mit Spec 1.1 erledigt <code>GC</code> das</td></tr>
+          <tr><td>Pods auf demselben Node erreichbar, über Nodes nicht</td><td>Tunnel-Port gesperrt, Routen fehlen</td><td>Firewall: VXLAN UDP 8472 (Flannel/Cilium Linux-Default) bzw. 4789, Geneve UDP 6081, IP-in-IP Protokoll 4, BGP TCP 179</td></tr>
+          <tr><td>Ping geht, HTTPS hängt</td><td>MTU zu groß, ICMP gefiltert</td><td>Pod-MTU senken, ICMP Typ 3 Code 4 (IPv4) bzw. ICMPv6 Typ 2 erlauben</td></tr>
+          <tr><td>NetworkPolicy wirkt nicht</td><td>Flannel ohne Policy-Engine</td><td>Canal, Calico oder Cilium</td></tr>
+          <tr><td>Asymmetrisches Routing, sporadische Resets</td><td><code>rp_filter</code> strikt auf dem Host, mehrere NICs</td><td><code>rp_filter=2</code> (loose) oder Routing korrigieren</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 8 CHECKLISTE ================= -->
+<section id="checkliste" class="sky">
+  <div class="sec-head"><div class="badge">8</div><h2>Checkliste</h2></div>
+  <p class="sec-sub">Vor der Installation planen, im Betrieb nachweisen.</p>
+
+  <div class="grid2">
+    <div class="card">
+      <h3>Planung</h3>
+      <ul class="clean">
+        <li>Pod-CIDR und Service-CIDR überschneiden sich nicht mit dem Firmennetz</li>
+        <li>Subnetzgröße pro Node passt zu <code>maxPods</code></li>
+        <li>Underlay-MTU bekannt; Pod-MTU = Underlay-MTU − Kapselungs-Overhead</li>
+        <li>Ports und Protokolle für Tunnel/BGP in den Firewalls freigegeben</li>
+        <li>Entscheidung zu NetworkPolicy, eBPF und BGP getroffen</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Betrieb</h3>
+      <ul class="clean">
+        <li>Genau eine CNI-Konfiguration in <code>net.d</code></li>
+        <li>MTU-Test zwischen Nodes mit DF-Bit bestanden</li>
+        <li>Default-Deny-NetworkPolicy getestet (wird sie durchgesetzt?)</li>
+        <li>IPAM-Auslastung überwacht</li>
+        <li>CNI-Version und Spec-Version (1.1 für <code>GC</code>/<code>STATUS</code>) dokumentiert</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>Quellen: CNI – <a href="https://cni.dev/docs/spec/"><i>CNI Specification 1.1.0</i></a> · <a href="https://cni.dev/docs/spec-upgrades"><i>How to Upgrade to Spec v1.1</i></a> · <a href="https://github.com/containernetworking/cni/releases/tag/v1.2.0"><i>containernetworking/cni v1.2.0</i></a> · Tigera – <a href="https://docs.tigera.io/calico/latest/networking/configuring/vxlan-ipip"><i>Overlay networking (VXLAN/IPIP)</i></a> · <a href="https://docs.tigera.io/calico-enterprise/latest/networking/ipam/initial-ippool"><i>Configure default IP pools</i></a> · <a href="https://docs.tigera.io/calico/latest/getting-started/kubernetes/self-managed-onprem/config-options"><i>Customize Calico configuration</i></a> · <a href="https://tigera.io/blog/introducing-calico-3-30-a-new-era-of-open-source-network-security-and-observability-for-kubernetes/"><i>Introducing Calico 3.30</i></a>. Stand November 2026: CNI-Spec 1.1.0, Kubernetes 1.32+.</footer>
+
+</body>
+</html>

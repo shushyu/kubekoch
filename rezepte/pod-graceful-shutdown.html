@@ -1,0 +1,802 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pod Graceful Shutdown – Terminierung ohne Verbindungsabbrüche</title>
+<meta name="rezept-kategorie"    content="cluster-ops">
+<meta name="rezept-beschreibung" content="Pods sauber beenden: Ablauf der Terminierung und Endpoint-Race, preStop mit nativer sleep-Action, SIGTERM und PID 1, Grace Period rechnen, native Sidecars, PDB, Graceful Node Shutdown und Lasttest.">
+<meta name="rezept-stand"        content="Kubernetes 1.32+ · 11/2026">
+<meta name="rezept-suche"        content="graceful shutdown pod terminierung terminating sigterm sigkill prestop sleep action lifecycle hook terminationgraceperiodseconds deletiontimestamp endpointslice terminating kube-proxy ingress race 502 pid 1 tini dumb-init exec form signal handler drain keep-alive goaway grpc maxconnectionage gunicorn uvicorn spring boot node.js go nginx sigquit stopsignal containerstopsignals native sidecar restartpolicy always poddisruptionbudget pdb unhealthypodevictionpolicy eviction drain graceful node shutdown shutdowngraceperiod inhibitdelaymaxsec exit code 137 143 rolling update maxunavailable">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:#33394a;
+  --ink-soft:#5c6376;
+  --paper:#fbfaf7;
+  --card:#ffffff;
+  --line:#e9e6df;
+  --code-bg:#31364a;
+  --code-ink:#e8eaf2;
+  --mint:#d9f2e4;      --mint-deep:#2f8f6b;
+  --sky:#dcebf9;       --sky-deep:#2d6fa8;
+  --lav:#e7e2f7;       --lav-deep:#6b5bb5;
+  --peach:#fbe6d7;     --peach-deep:#c2703d;
+  --butter:#faf0cf;    --butter-deep:#a5842a;
+  --rose:#f9e0e6;      --rose-deep:#b34f6d;
+  --aqua:#d7eff0;      --aqua-deep:#2b8288;
+  --r-lg:26px; --r-md:18px; --r-sm:12px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth;scroll-padding-top:90px}
+body{font-family:'Inter',sans-serif;background:var(--paper);color:var(--ink);line-height:1.65;font-size:16px}
+h1,h2,h3,h4{font-family:'Sora',sans-serif;line-height:1.2}
+
+/* ---------- Kopf ---------- */
+header{max-width:1060px;margin:0 auto;padding:56px 24px 8px}
+.kicker{display:inline-block;background:var(--lav);color:var(--lav-deep);font-weight:600;font-size:.8rem;letter-spacing:.08em;text-transform:uppercase;padding:6px 14px;border-radius:999px;margin-bottom:18px}
+header h1{font-size:clamp(1.9rem,4.5vw,3rem);font-weight:800;letter-spacing:-.02em}
+header h1 span{color:var(--mint-deep)}
+.lede{color:var(--ink-soft);max-width:640px;margin-top:14px;font-size:1.05rem}
+
+/* ---------- Route ---------- */
+.route{max-width:1060px;margin:34px auto 10px;padding:0 24px;display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.route a{display:flex;flex-direction:column;gap:8px;text-decoration:none;color:var(--ink);background:var(--card);border:1.5px solid var(--line);border-radius:var(--r-md);padding:16px 14px;transition:transform .15s ease,box-shadow .15s ease}
+.route a:hover,.route a:focus-visible{transform:translateY(-3px);box-shadow:0 8px 22px rgba(60,60,90,.10);outline:none}
+.route .dot{width:34px;height:34px;border-radius:12px;display:grid;place-items:center;font-family:'Sora';font-weight:700;font-size:.9rem}
+.route .t{font-weight:600;font-size:.86rem;line-height:1.3}
+.route .s{font-size:.74rem;color:var(--ink-soft)}
+.route a:nth-child(1) .dot{background:var(--aqua);color:var(--aqua-deep)}
+.route a:nth-child(2) .dot{background:var(--mint);color:var(--mint-deep)}
+.route a:nth-child(3) .dot{background:var(--sky);color:var(--sky-deep)}
+.route a:nth-child(4) .dot{background:var(--lav);color:var(--lav-deep)}
+.route a:nth-child(5) .dot{background:var(--peach);color:var(--peach-deep)}
+.route a:nth-child(6) .dot{background:var(--butter);color:var(--butter-deep)}
+.route a:nth-child(7) .dot{background:var(--rose);color:var(--rose-deep)}
+.route a:nth-child(8) .dot{background:var(--mint);color:var(--mint-deep)}
+.route a:nth-child(9) .dot{background:var(--sky);color:var(--sky-deep)}
+.route a:nth-child(10) .dot{background:var(--lav);color:var(--lav-deep)}
+.route a:nth-child(11) .dot{background:var(--peach);color:var(--peach-deep)}
+.route a:nth-child(12) .dot{background:var(--butter);color:var(--butter-deep)}
+.route a:nth-child(13) .dot{background:var(--rose);color:var(--rose-deep)}
+
+/* ---------- Sticky-Nav ---------- */
+nav{position:sticky;top:0;z-index:50;background:rgba(251,250,247,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);margin-top:26px}
+nav .wrap{max-width:1060px;margin:0 auto;padding:10px 24px;display:flex;gap:8px;overflow-x:auto}
+nav a{white-space:nowrap;text-decoration:none;font-size:.82rem;font-weight:600;color:var(--ink-soft);padding:7px 14px;border-radius:999px;border:1px solid transparent}
+nav a:hover{background:var(--card);border-color:var(--line);color:var(--ink)}
+
+/* ---------- Sektionen ---------- */
+main{max-width:1060px;margin:0 auto;padding:20px 24px 90px}
+section{margin-top:64px}
+.sec-head{display:flex;align-items:center;gap:16px;margin-bottom:8px}
+.badge{width:52px;height:52px;border-radius:16px;display:grid;place-items:center;font-family:'Sora';font-weight:800;font-size:1.25rem;flex-shrink:0}
+section h2{font-size:clamp(1.4rem,3vw,1.9rem);font-weight:700}
+.sec-sub{color:var(--ink-soft);margin-bottom:22px;max-width:720px}
+.aqua .badge{background:var(--aqua);color:var(--aqua-deep)}
+.mint .badge{background:var(--mint);color:var(--mint-deep)}
+.sky .badge{background:var(--sky);color:var(--sky-deep)}
+.lav .badge{background:var(--lav);color:var(--lav-deep)}
+.peach .badge{background:var(--peach);color:var(--peach-deep)}
+.butter .badge{background:var(--butter);color:var(--butter-deep)}
+.rose .badge{background:var(--rose);color:var(--rose-deep)}
+
+/* ---------- Karten & Schritte ---------- */
+.card{background:var(--card);border:1.5px solid var(--line);border-radius:var(--r-lg);padding:26px 28px;margin-bottom:20px}
+.card h3{font-size:1.08rem;margin-bottom:14px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+ol.steps{list-style:none;counter-reset:s;display:flex;flex-direction:column;gap:14px}
+ol.steps li{counter-increment:s;display:grid;grid-template-columns:34px 1fr;gap:14px;align-items:start}
+ol.steps li::before{content:counter(s);width:30px;height:30px;border-radius:10px;display:grid;place-items:center;font-family:'Sora';font-weight:700;font-size:.85rem;margin-top:2px}
+.aqua ol.steps li::before{background:var(--aqua);color:var(--aqua-deep)}
+.mint ol.steps li::before{background:var(--mint);color:var(--mint-deep)}
+.sky ol.steps li::before{background:var(--sky);color:var(--sky-deep)}
+.lav ol.steps li::before{background:var(--lav);color:var(--lav-deep)}
+.peach ol.steps li::before{background:var(--peach);color:var(--peach-deep)}
+.butter ol.steps li::before{background:var(--butter);color:var(--butter-deep)}
+.rose ol.steps li::before{background:var(--rose);color:var(--rose-deep)}
+.steps b{font-weight:600}
+.steps small{display:block;color:var(--ink-soft);font-size:.86rem;margin-top:2px}
+
+ul.clean{list-style:none;display:flex;flex-direction:column;gap:10px}
+ul.clean li{padding-left:24px;position:relative}
+ul.clean li::before{content:"";position:absolute;left:4px;top:.62em;width:9px;height:9px;border-radius:3px;background:var(--line)}
+.aqua ul.clean li::before{background:var(--aqua-deep)}
+.mint ul.clean li::before{background:var(--mint-deep)}
+.sky ul.clean li::before{background:var(--sky-deep)}
+.lav ul.clean li::before{background:var(--lav-deep)}
+.peach ul.clean li::before{background:var(--peach-deep)}
+.butter ul.clean li::before{background:var(--butter-deep)}
+.rose ul.clean li::before{background:var(--rose-deep)}
+
+/* ---------- Code ---------- */
+pre{background:var(--code-bg);color:var(--code-ink);border-radius:var(--r-sm);padding:16px 18px;overflow-x:auto;font-family:'JetBrains Mono',monospace;font-size:.82rem;line-height:1.6;margin:10px 0}
+code{font-family:'JetBrains Mono',monospace;font-size:.85em;background:#efede7;border-radius:6px;padding:2px 6px}
+pre code{background:none;padding:0;font-size:1em}
+pre .c{color:#9aa3c0}
+
+/* ---------- Hinweisboxen ---------- */
+.note,.warn,.mnemo{border-radius:var(--r-md);padding:14px 18px;margin:14px 0;font-size:.92rem}
+.note{background:var(--sky)}
+.warn{background:var(--rose)}
+.mnemo{background:var(--butter)}
+.note b,.warn b,.mnemo b{font-weight:700}
+.mnemo::before{content:"🧠 Merkbild · ";font-weight:700}
+.warn::before{content:"⚠️ ";font-weight:700}
+
+/* ---------- Tabellen ---------- */
+table{width:100%;border-collapse:separate;border-spacing:0;font-size:.88rem;margin:10px 0}
+th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-family:'Sora';font-size:.78rem;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-soft)}
+tr:last-child td{border-bottom:none}
+thead th:first-child{border-top-left-radius:var(--r-sm)}
+thead th:last-child{border-top-right-radius:var(--r-sm)}
+thead{background:var(--paper)}
+.scroll-x{overflow-x:auto}
+.scroll-x table{min-width:640px}
+
+
+/* ---------- Details ---------- */
+details{border:1.5px solid var(--line);border-radius:var(--r-md);margin:12px 0;background:var(--card)}
+details summary{cursor:pointer;padding:14px 18px;font-weight:600;font-size:.94rem;list-style:none;display:flex;align-items:center;gap:10px}
+details summary::before{content:"+";font-family:'Sora';font-weight:700;width:24px;height:24px;border-radius:8px;background:var(--paper);display:grid;place-items:center;flex-shrink:0}
+details[open] summary::before{content:"–"}
+details .inner{padding:0 18px 18px}
+summary::-webkit-details-marker{display:none}
+
+footer{max-width:1060px;margin:0 auto;padding:30px 24px 60px;color:var(--ink-soft);font-size:.82rem;border-top:1px solid var(--line)}
+footer a{color:var(--ink-soft)}
+
+@media(max-width:820px){
+  .route{grid-template-columns:repeat(2,1fr)}
+  .grid2{grid-template-columns:1fr}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.route a{transition:none}}
+</style>
+</head>
+<body>
+
+<header>
+  <span class="kicker">Kubernetes 1.32+ · Pod-Lifecycle · Betrieb</span>
+  <h1>Pod Graceful Shutdown:<br>Terminierung ohne <span>Verbindungsabbrüche</span></h1>
+  <p class="lede">Pods werden ständig beendet: Rolling Updates, Scale-Down, Node-Drains, Evictions. Graceful Shutdown heißt, den Pod erst aus dem Traffic zu nehmen, dann laufende Arbeit abzuschließen und erst danach zu beenden. Elf Abschnitte vom Ablauf über preStop, SIGTERM und Sidecars bis zum Lasttest.</p>
+</header>
+
+<div class="route">
+  <a href="#einfuehrung"><span class="dot">0</span><span class="t">Worum es geht</span><span class="s">Laden schließen</span></a>
+  <a href="#ablauf"><span class="dot">1</span><span class="t">Ablauf</span><span class="s">D-E-P-S-K und die Race</span></a>
+  <a href="#prestop"><span class="dot">2</span><span class="t">preStop-Hook</span><span class="s">sleep, exec, Dauer</span></a>
+  <a href="#sigterm"><span class="dot">3</span><span class="t">SIGTERM in der App</span><span class="s">PID 1, Drain, Sprachen</span></a>
+  <a href="#grace"><span class="dot">4</span><span class="t">Grace Period</span><span class="s">Richtig rechnen</span></a>
+  <a href="#sidecars"><span class="dot">5</span><span class="t">Sidecars</span><span class="s">Reihenfolge beim Beenden</span></a>
+  <a href="#ausloeser"><span class="dot">6</span><span class="t">Auslöser</span><span class="s">PDB, Node-Shutdown</span></a>
+  <a href="#beispiel"><span class="dot">7</span><span class="t">Vollständiges Beispiel</span><span class="s">Deployment + PDB</span></a>
+  <a href="#testen"><span class="dot">8</span><span class="t">Testen</span><span class="s">Last während Rollout</span></a>
+  <a href="#troubleshooting"><span class="dot">9</span><span class="t">Troubleshooting</span><span class="s">Symptom → Ursache</span></a>
+  <a href="#checkliste"><span class="dot">10</span><span class="t">Checkliste</span><span class="s">Image bis Nachweis</span></a>
+</div>
+
+<nav><div class="wrap">
+  <a href="#einfuehrung">0 · Worum es geht</a>
+  <a href="#ablauf">1 · Ablauf</a>
+  <a href="#prestop">2 · preStop</a>
+  <a href="#sigterm">3 · SIGTERM</a>
+  <a href="#grace">4 · Grace Period</a>
+  <a href="#sidecars">5 · Sidecars</a>
+  <a href="#ausloeser">6 · Auslöser</a>
+  <a href="#beispiel">7 · Beispiel</a>
+  <a href="#testen">8 · Testen</a>
+  <a href="#troubleshooting">9 · Troubleshooting</a>
+  <a href="#checkliste">10 · Checkliste</a>
+</div></nav>
+
+<main>
+
+<!-- ================= 0 WORUM ES GEHT ================= -->
+<section id="einfuehrung" class="aqua">
+  <div class="sec-head"><div class="badge">0</div><h2>Worum es geht</h2></div>
+  <p class="sec-sub">Ohne saubere Terminierung passieren drei Dinge.</p>
+
+  <div class="card">
+    <ul class="clean">
+      <li>Laufende Requests brechen ab.</li>
+      <li>Neue Requests landen noch auf einem Pod, der schon nicht mehr antwortet.</li>
+      <li>Aufräumarbeiten fallen weg, etwa Transaktionen abschließen oder Locks freigeben.</li>
+    </ul>
+  </div>
+
+  <div class="mnemo"><b>Ein Laden schließt.</b> Zuerst wird das Schild umgedreht, damit keine neuen Kunden kommen. Wer schon drin ist, wird noch bedient. Dann wird abgeschlossen. Das Problem in Kubernetes: Das Schild hängt sofort, aber die Navis der Kunden (kube-proxy, Ingress, Load Balancer) erfahren es erst ein paar Sekunden später.</div>
+
+  <div class="card">
+    <h3>Zwei verbreitete Irrtümer</h3>
+    <ul class="clean">
+      <li><b>„Die Grace Period startet mit SIGTERM.“</b> Sie startet mit dem Löschen des Pods (<a href="#ablauf">Abschnitt 1</a>).</li>
+      <li><b>„<code>sys.exit(0)</code> im SIGTERM-Handler reicht.“</b> Der Prozess endet sofort, laufende Requests brechen ab (<a href="#sigterm">Abschnitt 3</a>).</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ================= 1 ABLAUF ================= -->
+<section id="ablauf" class="mint">
+  <div class="sec-head"><div class="badge">1</div><h2>Ablauf der Terminierung</h2></div>
+  <p class="sec-sub">Fünf Schritte, zwei davon laufen parallel und unabhängig voneinander. Genau dort entstehen die Fehler.</p>
+
+  <div class="card">
+    <h3>Eselsbrücke: D-E-P-S-K</h3>
+    <div class="scroll-x">
+      <table>
+        <thead><tr><th>Schritt</th><th>Was passiert</th><th>Wer</th></tr></thead>
+        <tbody>
+          <tr><td><b>D</b>elete</td><td>Pod bekommt <code>deletionTimestamp</code> und <code>deletionGracePeriodSeconds</code>, Status <code>Terminating</code>. <b>Die Uhr startet hier.</b></td><td>kube-apiserver</td></tr>
+          <tr><td><b>E</b>ndpoint raus</td><td>Endpoint in der EndpointSlice wird <code>ready: false</code>, <code>terminating: true</code>; danach programmieren kube-proxy, Ingress und LB um</td><td>EndpointSlice-Controller, asynchron</td></tr>
+          <tr><td><b>P</b>reStop</td><td>Hook läuft (falls definiert)</td><td>kubelet</td></tr>
+          <tr><td><b>S</b>IGTERM</td><td>Stop-Signal an PID 1 jedes Containers</td><td>kubelet über die Container-Runtime</td></tr>
+          <tr><td><b>K</b>ILL</td><td>Läuft der Container nach Ablauf der Frist noch, folgt SIGKILL</td><td>kubelet</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="warn"><b>Die Uhr läuft ab D, nicht ab S.</b> Die Grace Period gilt für preStop <b>und</b> das Beenden des Containers zusammen. Läuft der preStop-Hook nach Ablauf der Frist noch, gewährt das kubelet einmalig 2 Sekunden Verlängerung. Danach wird hart beendet.</div>
+
+  <div class="card">
+    <h3>Die Race</h3>
+    <p>Endpoint-Entfernung und kubelet reagieren <b>parallel</b> auf dasselbe Ereignis. Ohne Wartezeit beendet sich die Anwendung womöglich, während kube-proxy oder der externe LB noch Traffic schicken.</p>
+    <svg viewBox="0 0 860 330" width="100%" style="max-width:840px;display:block;margin:14px auto 6px" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Zeitstrahl ab DELETE. Ohne preStop bekommt der Pod sofort SIGTERM und beendet sich, während der Netzwerkpfad noch einige Sekunden braucht, um den Endpoint zu entfernen. In dieser Lücke trifft Traffic einen beendeten Pod und es entstehen 502-Fehler. Mit preStop sleep wartet der Pod zuerst, der Netzwerkpfad ist fertig, bevor SIGTERM kommt; danach drainiert die App und beendet sich mit exit 0. Die Grace Period läuft ab DELETE, nach ihrem Ablauf folgt SIGKILL." font-family="Inter, sans-serif">
+      <defs>
+        <pattern id="rc-h" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="var(--rose)"/><path d="M0 0 V8" stroke="var(--rose-deep)" stroke-width="1.6" opacity=".35"/></pattern>
+      </defs>
+
+      <!-- Ohne preStop -->
+      <text x="20" y="34" font-family="Sora,sans-serif" font-weight="700" font-size="12.5" fill="var(--ink)">Ohne preStop</text>
+      <text x="20" y="67" font-size="11" fill="var(--ink-soft)">Netzwerkpfad</text>
+      <rect x="150" y="50" width="230" height="26" rx="7" fill="var(--sky)" stroke="var(--sky-deep)" stroke-width="1.2"/>
+      <text x="265" y="67" text-anchor="middle" font-size="10.5" fill="var(--sky-deep)">Endpoint raus → Regeln neu</text>
+      <text x="20" y="103" font-size="11" fill="var(--ink-soft)">Pod</text>
+      <rect x="150" y="86" width="90" height="26" rx="7" fill="var(--peach)" stroke="var(--peach-deep)" stroke-width="1.2"/>
+      <text x="195" y="103" text-anchor="middle" font-size="10.5" fill="var(--peach-deep)">SIGTERM, exit</text>
+      <rect x="240" y="86" width="140" height="26" rx="7" fill="url(#rc-h)" stroke="var(--rose-deep)" stroke-width="1.2"/>
+      <text x="310" y="103" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--rose-deep)">Traffic → 502</text>
+      <text x="400" y="103" font-size="10.5" fill="var(--rose-deep)">Pod ist weg, Netzwerk schickt noch</text>
+
+      <!-- Mit preStop -->
+      <text x="20" y="150" font-family="Sora,sans-serif" font-weight="700" font-size="12.5" fill="var(--ink)">Mit preStop sleep</text>
+      <text x="20" y="183" font-size="11" fill="var(--ink-soft)">Netzwerkpfad</text>
+      <rect x="150" y="166" width="230" height="26" rx="7" fill="var(--sky)" stroke="var(--sky-deep)" stroke-width="1.2"/>
+      <text x="265" y="183" text-anchor="middle" font-size="10.5" fill="var(--sky-deep)">Endpoint raus → Regeln neu</text>
+      <text x="20" y="219" font-size="11" fill="var(--ink-soft)">Pod</text>
+      <rect x="150" y="202" width="260" height="26" rx="7" fill="var(--butter)" stroke="var(--butter-deep)" stroke-width="1.2"/>
+      <text x="280" y="219" text-anchor="middle" font-size="10.5" fill="var(--butter-deep)">preStop sleep – weiter bedienen</text>
+      <rect x="410" y="202" width="210" height="26" rx="7" fill="var(--mint)" stroke="var(--mint-deep)" stroke-width="1.2"/>
+      <text x="515" y="219" text-anchor="middle" font-size="10.5" fill="var(--mint-deep)">SIGTERM → Drain</text>
+      <text x="630" y="219" font-size="10.5" font-weight="600" fill="var(--mint-deep)">exit 0</text>
+      <path d="M410 160 V236" stroke="var(--mint-deep)" stroke-width="1.2" stroke-dasharray="4 3"/>
+
+      <!-- Zeitachse -->
+      <path d="M150 252 H800" stroke="var(--ink-soft)" stroke-width="1.4"/>
+      <path d="M150 40 V262" stroke="var(--ink)" stroke-width="1.6"/>
+      <text x="150" y="276" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--ink)">DELETE · t = 0</text>
+      <path d="M760 244 V262" stroke="var(--rose-deep)" stroke-width="2"/>
+      <text x="760" y="276" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--rose-deep)">SIGKILL</text>
+
+      <path d="M150 296 V306 H760 V296" fill="none" stroke="var(--ink-soft)" stroke-width="1.2"/>
+      <text x="455" y="322" text-anchor="middle" font-size="11" fill="var(--ink-soft)">terminationGracePeriodSeconds – die Uhr läuft ab DELETE, nicht ab SIGTERM</text>
+    </svg>
+  </div>
+
+  <div class="card">
+    <h3>Rolle der Readiness-Probe</h3>
+    <p>Beim Löschen ist <b>nicht</b> die Readiness-Probe der Auslöser für das Entfernen aus dem Service, sondern der <code>deletionTimestamp</code>. Readiness wird erst relevant:</p>
+    <ul class="clean" style="margin-top:12px">
+      <li>bei externen Load Balancern, die selbst Health-Checks fahren (z. B. AWS ALB mit IP-Targets oder Hardware-LBs mit eigenen Checks),</li>
+      <li>wenn die Anwendung während des Drains bewusst <code>503</code> auf den Health-Endpoint liefert, damit ein externer LB sie schneller herausnimmt.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ================= 2 PRESTOP ================= -->
+<section id="prestop" class="sky">
+  <div class="sec-head"><div class="badge">2</div><h2>preStop-Hook</h2></div>
+  <p class="sec-sub">Der preStop-Hook überbrückt die Race: Der Pod bedient weiter, bis der Netzwerkpfad nachgezogen hat.</p>
+
+  <div class="card">
+    <h3>2.1 Native <code>sleep</code>-Action (empfohlen)</h3>
+<pre><code>lifecycle:
+  preStop:
+    sleep:
+      seconds: 5</code></pre>
+    <ul class="clean" style="margin-top:12px">
+      <li>Kein <code>sleep</code>-Binary und keine Shell im Image nötig. Das ist wichtig für distroless und scratch.</li>
+      <li>KEP-3960: Alpha in 1.29, Beta und standardmäßig aktiv seit 1.30, GA in 1.34.</li>
+      <li><code>seconds: 0</code> ist erlaubt (KEP-4818: Alpha 1.32, Beta und standardmäßig aktiv seit 1.33, GA 1.34). Das dient als No-op, etwa um einen per Admission Webhook injizierten Default-Hook zu übersteuern.</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h3>2.2 Klassisch über <code>exec</code></h3>
+<pre><code>lifecycle:
+  preStop:
+    exec:
+      command: ["sh", "-c", "sleep 5"]</code></pre>
+    <p>Funktioniert nur, wenn <code>sh</code> und <code>sleep</code> im Image existieren. Für neue Workloads gibt es keinen Grund mehr, das zu nutzen.</p>
+  </div>
+
+  <div class="card">
+    <h3>2.3 preStop für Anwendungslogik</h3>
+    <p>Beispiele: <code>nginx -s quit</code>, Deregistrierung in Consul oder Eureka, Flush eines Caches.</p>
+<pre><code>lifecycle:
+  preStop:
+    exec:
+      command: ["/usr/sbin/nginx", "-s", "quit"]</code></pre>
+    <div class="note"><b>Ein Fehler im preStop-Hook verhindert die Terminierung nicht.</b> Das kubelet erzeugt ein Event <code>FailedPreStopHook</code> und fährt mit SIGTERM fort.</div>
+  </div>
+
+  <div class="card">
+    <h3>2.4 Wie lang schlafen?</h3>
+    <div class="scroll-x">
+      <table>
+        <thead><tr><th>Umgebung</th><th>Richtwert</th><th>Begründung</th></tr></thead>
+        <tbody>
+          <tr><td>Nur ClusterIP, kube-proxy</td><td>3–5 s</td><td>Watch-Latenz plus Regel-Update</td></tr>
+          <tr><td>Ingress-Controller (nginx, HAProxy, Envoy)</td><td>5–10 s</td><td>Controller muss die Upstreams neu laden</td></tr>
+          <tr><td>Externer LB mit eigenem Deregistrierungs-Mechanismus</td><td>≥ Deregistration Delay des LB</td><td>z. B. ALB Target Group <code>deregistration_delay</code></td></tr>
+          <tr><td>Service Mesh</td><td>nach Mesh-Doku</td><td>Sidecar-Proxy hat eigene Drain-Zeiten</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Die Werte sind Erfahrungswerte und müssen mit einem Lasttest bestätigt werden (<a href="#testen">Abschnitt 8</a>).</p>
+  </div>
+</section>
+
+<!-- ================= 3 SIGTERM ================= -->
+<section id="sigterm" class="lav">
+  <div class="sec-head"><div class="badge">3</div><h2>SIGTERM in der Anwendung</h2></div>
+  <p class="sec-sub">Das Signal muss ankommen, und die Anwendung muss etwas Sinnvolles damit tun.</p>
+
+  <div class="card">
+    <h3>3.1 PID 1</h3>
+    <p>Das Signal geht an <b>PID 1</b> im Container. Daraus folgen zwei klassische Fehler.</p>
+    <p style="margin-top:12px"><b>Fehler 1: Shell-Form im Dockerfile</b></p>
+<pre><code><span class="c"># falsch: PID 1 ist /bin/sh -c, die App ist Kindprozess und bekommt nichts</span>
+CMD python3 app.py
+
+<span class="c"># richtig: Exec-Form, die App ist PID 1</span>
+CMD ["python3", "app.py"]</code></pre>
+    <p>Gleiches gilt für Entrypoint-Skripte: Die letzte Zeile muss <code>exec "$@"</code> bzw. <code>exec myapp</code> lauten.</p>
+    <p style="margin-top:12px"><b>Fehler 2: Kein Signal-Handler</b></p>
+    <p>Der Linux-Kernel liefert an PID 1 eines PID-Namespace <b>nur Signale aus, für die ein Handler registriert ist</b>. Ohne Handler wird SIGTERM ignoriert. Die Folge: Der Pod wartet die volle Grace Period ab und wird dann per SIGKILL beendet. Jeder Rollout dauert dann z. B. 30 Sekunden pro Pod.</p>
+    <p style="margin-top:12px">Abhilfe: Signal-Handler im Code registrieren, oder ein Mini-Init als PID 1 verwenden, das Signale weiterreicht und Zombies einsammelt:</p>
+<pre><code>RUN apt-get update &amp;&amp; apt-get install -y --no-install-recommends tini &amp;&amp; rm -rf /var/lib/apt/lists/*
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["python3", "app.py"]</code></pre>
+    <p>Prüfen:</p>
+<pre><code>kubectl exec &lt;pod&gt; -- ps -e -o pid,ppid,cmd
+<span class="c"># PID 1 sollte die App oder tini sein, nicht /bin/sh</span></code></pre>
+  </div>
+
+  <div class="mnemo"><b>PID 1 ist der Pförtner.</b> Klopft das kubelet und der Pförtner hat keine Klingel (Handler), hört drinnen niemand etwas – bis nach Ablauf der Frist die Tür eingetreten wird (SIGKILL).</div>
+
+  <div class="card">
+    <h3>3.2 Korrekter Drain-Ablauf in der App</h3>
+    <ol class="steps">
+      <li><div><b>SIGTERM empfangen</b><small>Handler läuft an, der Prozess beendet sich nicht sofort.</small></div></li>
+      <li><div><b>Health/Readiness auf 503</b><small>Externe LBs mit eigenen Checks nehmen den Pod heraus.</small></div></li>
+      <li><div><b>Keine neuen Verbindungen annehmen</b><small>Listener schließen.</small></div></li>
+      <li><div><b>Laufende Requests abschließen</b><small>mit eigenem Timeout.</small></div></li>
+      <li><div><b>Ressourcen schließen</b><small>DB-Pool, Queues, Locks.</small></div></li>
+      <li><div><b><code>exit 0</code></b><small>Sauber beendet.</small></div></li>
+    </ol>
+    <div class="warn"><b>Timeout-Grenze:</b> Das eigene Timeout in Schritt 4 muss <b>kleiner</b> sein als <code>terminationGracePeriodSeconds − preStop-Dauer</code>. Sonst kommt SIGKILL mitten im Aufräumen.</div>
+  </div>
+
+  <div class="card">
+    <h3>3.3 Beispiele nach Sprache</h3>
+
+    <details>
+      <summary>Go (<code>net/http</code>)</summary>
+      <div class="inner">
+<pre><code>srv := &amp;http.Server{Addr: ":8080", Handler: mux}
+
+go func() {
+    if err := srv.ListenAndServe(); err != nil &amp;&amp; err != http.ErrServerClosed {
+        log.Fatal(err)
+    }
+}()
+
+ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+defer stop()
+&lt;-ctx.Done()
+
+shutdownCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+defer cancel()
+<span class="c">// Shutdown: Listener zu, wartet auf laufende Requests</span>
+if err := srv.Shutdown(shutdownCtx); err != nil {
+    log.Printf("Shutdown nicht sauber: %v", err)
+}
+<span class="c">// danach DB-Pool etc. schließen</span></code></pre>
+      </div>
+    </details>
+
+    <details>
+      <summary>Python (gunicorn, uvicorn)</summary>
+      <div class="inner">
+        <p>Den Flask-Entwicklungsserver nicht in Produktion einsetzen. WSGI- und ASGI-Server bringen Graceful Shutdown mit:</p>
+<pre><code><span class="c"># gunicorn: SIGTERM → Worker beenden laufende Requests bis graceful-timeout</span>
+CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--graceful-timeout", "20", "--timeout", "30", "app:app"]</code></pre>
+<pre><code><span class="c"># uvicorn (ASGI)</span>
+CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000", "--timeout-graceful-shutdown", "20"]</code></pre>
+        <div class="warn"><b><code>sys.exit(0)</code> im SIGTERM-Handler</b> beendet den Prozess <b>sofort</b>. Laufende Requests brechen ab.</div>
+      </div>
+    </details>
+
+    <details>
+      <summary>Spring Boot</summary>
+      <div class="inner">
+<pre><code>server.shutdown=graceful
+spring.lifecycle.timeout-per-shutdown-phase=20s</code></pre>
+      </div>
+    </details>
+
+    <details>
+      <summary>Node.js</summary>
+      <div class="inner">
+<pre><code>process.on('SIGTERM', () =&gt; {
+  server.close(() =&gt; {          <span class="c">// nimmt keine neuen Verbindungen an, wartet auf offene</span>
+    db.end().then(() =&gt; process.exit(0));
+  });
+  setTimeout(() =&gt; process.exit(1), 20000).unref();   <span class="c">// Notbremse</span>
+});</code></pre>
+      </div>
+    </details>
+
+    <details>
+      <summary>nginx</summary>
+      <div class="inner">
+        <p>nginx reagiert auf SIGQUIT graceful, auf SIGTERM aber <b>schnell</b>. Optionen:</p>
+        <ul class="clean" style="margin-top:12px">
+          <li>preStop mit <code>nginx -s quit</code> (Abschnitt 2.3)</li>
+          <li>das Stop-Signal im Image definieren (<code>STOPSIGNAL SIGQUIT</code>); containerd und CRI-O beachten es</li>
+          <li>Stop-Signal in der Pod-Spec über <code>lifecycle.stopSignal</code>: seit 1.33 als Alpha hinter dem Feature-Gate <code>ContainerStopSignals</code>, setzt <code>spec.os.name</code> voraus; Beta ist erst für 1.38 geplant</li>
+        </ul>
+      </div>
+    </details>
+  </div>
+
+  <div class="card">
+    <h3>3.4 Keep-Alive-Verbindungen</h3>
+    <p>HTTP/1.1-Keep-Alive und HTTP/2 halten Verbindungen offen. Auch nach dem Endpoint-Update schickt ein Client über eine bestehende Verbindung weiter Requests. Deshalb:</p>
+    <ul class="clean" style="margin-top:12px">
+      <li>beim Drain <code>Connection: close</code> setzen bzw. HTTP/2 <code>GOAWAY</code> senden (Go: <code>srv.Shutdown</code> macht das; gunicorn/uvicorn ebenfalls),</li>
+      <li>gRPC-Clients brauchen <code>MaxConnectionAge</code> auf Serverseite, sonst bleiben sie auf alten Pods kleben.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ================= 4 GRACE PERIOD ================= -->
+<section id="grace" class="peach">
+  <div class="sec-head"><div class="badge">4</div><h2>Grace Period dimensionieren</h2></div>
+  <p class="sec-sub">Die Frist muss preStop, Drain und einen Puffer abdecken – aber nicht mehr als nötig.</p>
+
+  <div class="card">
+<pre><code>spec:
+  terminationGracePeriodSeconds: 45
+  containers:
+    - name: app
+      lifecycle:
+        preStop:
+          sleep:
+            seconds: 5</code></pre>
+    <p>Rechnung:</p>
+<pre><code>terminationGracePeriodSeconds  ≥  preStop  +  App-Drain-Timeout  +  Puffer
+            45                 ≥     5     +         20          +   ~10–20</code></pre>
+  </div>
+
+  <div class="card">
+    <div class="scroll-x">
+      <table>
+        <thead><tr><th>Workload</th><th>Ansatz</th></tr></thead>
+        <tbody>
+          <tr><td>Web/API, kurze Requests</td><td>30–60 s</td></tr>
+          <tr><td>Long-Polling, WebSockets, Streams</td><td>Drain mit Reconnect beim Client statt sehr langer Frist</td></tr>
+          <tr><td>Queue-Consumer</td><td>aktuelle Nachricht fertig verarbeiten, nicht ack'ten Nachrichten zurückgeben; Frist ≥ maximale Verarbeitungszeit</td></tr>
+          <tr><td>Datenbanken (StatefulSet)</td><td>nach Hersteller-Doku; oft Operator-gesteuert</td></tr>
+          <tr><td>Batch, lange Jobs</td><td>Checkpointing statt stundenlanger Frist; Frist nur für das Schreiben des Checkpoints</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <h3>Lange Fristen haben Kosten</h3>
+      <ul class="clean">
+        <li>Rollouts dauern länger.</li>
+        <li><code>kubectl drain</code> blockiert länger.</li>
+        <li>Node-Upgrades verzögern sich.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Manuell überschreiben</h3>
+      <p><code>kubectl delete pod &lt;pod&gt; --grace-period=10</code></p>
+      <p style="margin-top:10px"><code>--grace-period=0 --force</code> überspringt alles und ist nur ein Notfallwerkzeug.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 5 SIDECARS ================= -->
+<section id="sidecars" class="butter">
+  <div class="sec-head"><div class="badge">5</div><h2>Mehrere Container und Sidecars</h2></div>
+  <p class="sec-sub">Reguläre Container werden gleichzeitig beendet, native Sidecars danach.</p>
+
+  <div class="card">
+    <h3>5.1 Reguläre Container</h3>
+    <p>Alle regulären Container eines Pods bekommen preStop und SIGTERM <b>gleichzeitig</b>. Es gibt keine Reihenfolge. Ein Log-Shipper als regulärer Container kann sich also vor der App beenden und deren letzte Logs verlieren.</p>
+  </div>
+
+  <div class="card">
+    <h3>5.2 Native Sidecars</h3>
+    <p>Native Sidecars sind Init-Container mit <code>restartPolicy: Always</code> (GA seit Kubernetes 1.33):</p>
+<pre><code>spec:
+  initContainers:
+    - name: log-shipper
+      image: fluent-bit:3
+      restartPolicy: Always
+  containers:
+    - name: app
+      image: myapp:1.0</code></pre>
+    <p>Beim Beenden:</p>
+    <ol class="steps" style="margin-top:12px">
+      <li><div><b>Reguläre Container zuerst</b><small>preStop, SIGTERM für alle regulären Container.</small></div></li>
+      <li><div><b>Danach die Sidecars</b><small>in <b>umgekehrter</b> Startreihenfolge.</small></div></li>
+    </ol>
+    <p style="margin-top:12px">Ein langsamer Haupt-Container verzögert damit auch das Ende der Sidecars. Läuft die Grace Period ab, werden alle verbleibenden Container gleichzeitig mit kurzer Frist beendet.</p>
+  </div>
+
+  <div class="mnemo"><b>Wer zuletzt kommt, geht zuerst.</b> Der Log-Shipper schließt als Letzter das Licht aus – nachdem die App fertig geredet hat.</div>
+
+  <div class="note"><b>Typische Sidecars:</b> Istio-/Linkerd-Proxy (im Sidecar-Modus), Cloud-SQL-Proxy, Vault-Agent, Log-Shipper. Bei Mesh-Proxies zusätzlich die Mesh-eigenen Drain-Einstellungen beachten. Istio: <code>terminationDrainDuration</code>. Linkerd: Graceful-Shutdown-Doku.</div>
+</section>
+
+<!-- ================= 6 AUSLÖSER ================= -->
+<section id="ausloeser" class="rose">
+  <div class="sec-head"><div class="badge">6</div><h2>Wer löst Terminierungen aus?</h2></div>
+  <p class="sec-sub">Nicht jede Terminierung ist graceful, und nicht jede respektiert ein PodDisruptionBudget.</p>
+
+  <div class="card">
+    <div class="scroll-x">
+      <table>
+        <thead><tr><th>Auslöser</th><th>Graceful?</th><th>Steuerung</th></tr></thead>
+        <tbody>
+          <tr><td><code>kubectl delete pod</code></td><td>ja</td><td><code>terminationGracePeriodSeconds</code>, <code>--grace-period</code></td></tr>
+          <tr><td>Rolling Update (Deployment, StatefulSet)</td><td>ja</td><td><code>maxUnavailable</code>, <code>maxSurge</code>, <code>minReadySeconds</code></td></tr>
+          <tr><td>HPA Scale-Down</td><td>ja</td><td><code>behavior.scaleDown</code></td></tr>
+          <tr><td><code>kubectl drain</code> / Cluster-Upgrade</td><td>ja, über Eviction-API</td><td><b>PodDisruptionBudget</b></td></tr>
+          <tr><td>Node-Pressure-Eviction (Speicher, Disk)</td><td>eingeschränkt</td><td>kubelet <code>evictionMaxPodGracePeriod</code>; bei harten Schwellen sofort</td></tr>
+          <tr><td>Node-Shutdown / Reboot</td><td>nur mit Konfiguration</td><td>kubelet <code>shutdownGracePeriod</code></td></tr>
+          <tr><td>OOM-Kill</td><td><b>nein</b></td><td>SIGKILL vom Kernel, keine Hooks</td></tr>
+          <tr><td>Liveness-Probe fehlgeschlagen</td><td>ja (Container-Neustart)</td><td><code>terminationGracePeriodSeconds</code> auch auf Probe-Ebene setzbar</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>6.1 PodDisruptionBudget</h3>
+<pre><code>apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: myapp
+spec:
+  minAvailable: 2          <span class="c"># oder maxUnavailable: 1</span>
+  selector:
+    matchLabels:
+      app: myapp
+  unhealthyPodEvictionPolicy: AlwaysAllow</code></pre>
+    <ul class="clean" style="margin-top:12px">
+      <li>Ein PDB greift <b>nur bei Evictions</b> (<code>kubectl drain</code>, Cluster-Autoscaler, Node-Upgrades). Ein direktes <code>kubectl delete pod</code> und Rolling Updates ignorieren es. Rolling Updates werden über <code>maxUnavailable</code> im Deployment gesteuert.</li>
+      <li><code>unhealthyPodEvictionPolicy: AlwaysAllow</code> verhindert, dass kaputte Pods einen Drain dauerhaft blockieren.</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h3>6.2 Graceful Node Shutdown</h3>
+    <p>Ohne Konfiguration beendet ein Reboot des Nodes Pods per systemd ohne Grace Period. In der kubelet-Konfiguration:</p>
+<pre><code>apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+shutdownGracePeriod: 60s
+shutdownGracePeriodCriticalPods: 15s</code></pre>
+    <ul class="clean" style="margin-top:12px">
+      <li>Gesamtzeit 60 s, davon 15 s für kritische Pods (<code>system-node-critical</code>, <code>system-cluster-critical</code>). Reguläre Pods bekommen also die ersten 45 s.</li>
+      <li>Das kubelet registriert dafür einen systemd-Inhibitor-Lock. <code>InhibitDelayMaxSec</code> in <code>logind.conf</code> muss mindestens <code>shutdownGracePeriod</code> betragen.</li>
+      <li>Feinere Steuerung nach PriorityClass mit <code>shutdownGracePeriodByPodPriority</code>.</li>
+      <li><b>OpenShift:</b> Konfiguration über <code>KubeletConfig</code>-CR bzw. MachineConfig.</li>
+      <li><b>RKE2:</b> <code>kubelet-arg</code> in <code>/etc/rancher/rke2/config.yaml</code>.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ================= 7 BEISPIEL ================= -->
+<section id="beispiel" class="mint">
+  <div class="sec-head"><div class="badge">7</div><h2>Vollständiges Beispiel</h2></div>
+  <p class="sec-sub">Deployment mit preStop, passender Grace Period, Rolling Update ohne Kapazitätsverlust und PDB.</p>
+
+  <div class="card">
+<pre><code>apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: myapp
+spec:
+  replicas: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: myapp
+  template:
+    metadata:
+      labels:
+        app: myapp
+    spec:
+      terminationGracePeriodSeconds: 45
+      containers:
+        - name: app
+          image: registry.example.com/myapp:1.4.2
+          ports:
+            - containerPort: 8000
+          readinessProbe:
+            httpGet:
+              path: /healthz/ready
+              port: 8000
+            periodSeconds: 5
+            failureThreshold: 2
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 256Mi
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: myapp
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: myapp
+  unhealthyPodEvictionPolicy: AlwaysAllow</code></pre>
+    <div class="note"><b>Die App selbst:</b> Exec-Form im Dockerfile, ein SIGTERM-Handler oder ein Server mit eingebautem Graceful Shutdown, und ein Drain-Timeout von 20 s.</div>
+  </div>
+</section>
+
+<!-- ================= 8 TESTEN ================= -->
+<section id="testen" class="sky">
+  <div class="sec-head"><div class="badge">8</div><h2>Testen</h2></div>
+  <p class="sec-sub">Graceful Shutdown ist erst nachgewiesen, wenn ein Rollout unter Last null Fehler erzeugt.</p>
+
+  <div class="card">
+    <h3>8.1 Lasttest während Rollout</h3>
+<pre><code><span class="c"># Terminal 1: Last erzeugen (hey, k6, vegeta, …)</span>
+hey -z 120s -c 20 http://myapp.example.com/
+
+<span class="c"># Terminal 2: Rollout auslösen</span>
+kubectl rollout restart deployment/myapp
+kubectl rollout status deployment/myapp</code></pre>
+    <p>Erwartung: <b>0 Fehler</b> (keine 502, 503 oder Connection-Resets).</p>
+    <div class="mnemo"><b>Fehler am Anfang = Netzwerk zu langsam, Fehler am Ende = App zu ungeduldig.</b> Früh im Terminieren deutet auf einen zu kurzen preStop, spät auf einen fehlenden Drain in der App.</div>
+  </div>
+
+  <div class="card">
+    <h3>8.2 Ablauf beobachten</h3>
+<pre><code><span class="c"># Pod-Ereignisse</span>
+kubectl get events --field-selector involvedObject.name=&lt;pod&gt; -w
+
+<span class="c"># EndpointSlice-Zustand während Terminierung</span>
+kubectl get endpointslices -l kubernetes.io/service-name=myapp -o yaml -w | grep -E 'ready|terminating|serving'
+
+<span class="c"># Dauer bis zum Verschwinden</span>
+time kubectl delete pod &lt;pod&gt;</code></pre>
+    <div class="scroll-x">
+      <table>
+        <thead><tr><th>Beobachtung</th><th>Bedeutung</th></tr></thead>
+        <tbody>
+          <tr><td><code>kubectl delete</code> dauert genau <code>terminationGracePeriodSeconds</code></td><td>App reagiert nicht auf SIGTERM (PID-1-Problem, kein Handler)</td></tr>
+          <tr><td>Container-Exit-Code 137</td><td>Per SIGKILL beendet (Frist überschritten oder OOM)</td></tr>
+          <tr><td>Exit-Code 143</td><td>Durch SIGTERM beendet (128 + 15), Signal nicht selbst behandelt</td></tr>
+          <tr><td>Exit-Code 0</td><td>Sauber beendet</td></tr>
+          <tr><td>Event <code>FailedPreStopHook</code></td><td>Hook fehlgeschlagen, z. B. <code>sleep</code> nicht im Image</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 9 TROUBLESHOOTING ================= -->
+<section id="troubleshooting" class="lav">
+  <div class="sec-head"><div class="badge">9</div><h2>Troubleshooting</h2></div>
+  <p class="sec-sub">Symptom, Ursache, Abhilfe.</p>
+
+  <div class="card">
+    <div class="scroll-x">
+      <table>
+        <thead><tr><th>Symptom</th><th>Ursache</th><th>Abhilfe</th></tr></thead>
+        <tbody>
+          <tr><td>502/503 kurz nach Rollout-Beginn</td><td>SIGTERM vor dem Endpoint-Update</td><td>preStop-<code>sleep</code> einführen bzw. verlängern</td></tr>
+          <tr><td>Abgebrochene Requests mitten im Drain</td><td>App beendet sich ohne Warten (<code>exit</code> im Handler)</td><td>Server-Shutdown-Funktion nutzen (Go <code>Shutdown</code>, gunicorn, Spring)</td></tr>
+          <tr><td>Pod hängt genau 30 s in <code>Terminating</code></td><td>SIGTERM erreicht die App nicht</td><td>Exec-Form, <code>exec</code> im Entrypoint, Handler oder <code>tini</code></td></tr>
+          <tr><td><code>FailedPreStopHook: exec: "sleep": not found</code></td><td>distroless-Image</td><td><code>lifecycle.preStop.sleep</code> statt <code>exec</code></td></tr>
+          <tr><td>Pod hängt <b>länger</b> als die Frist in <code>Terminating</code></td><td>Finalizer, Node nicht erreichbar, Volume-Detach</td><td><code>kubectl get pod -o jsonpath='{.metadata.finalizers}'</code>; Node-Status prüfen</td></tr>
+          <tr><td>Logs der letzten Sekunden fehlen</td><td>Log-Shipper als regulärer Container</td><td>als nativen Sidecar betreiben</td></tr>
+          <tr><td><code>kubectl drain</code> hängt</td><td>PDB lässt keine Eviction zu (z. B. <code>minAvailable</code> = Replicas)</td><td>PDB prüfen, <code>unhealthyPodEvictionPolicy: AlwaysAllow</code></td></tr>
+          <tr><td>gRPC-Clients bleiben auf altem Pod</td><td>langlebige HTTP/2-Verbindungen</td><td><code>MaxConnectionAge</code> am Server, <code>GOAWAY</code> beim Drain</td></tr>
+          <tr><td>Pods nach Node-Reboot ohne Graceful Shutdown</td><td><code>shutdownGracePeriod</code> nicht gesetzt</td><td>kubelet-Konfiguration, <code>InhibitDelayMaxSec</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 10 CHECKLISTE ================= -->
+<section id="checkliste" class="peach">
+  <div class="sec-head"><div class="badge">10</div><h2>Checkliste</h2></div>
+  <p class="sec-sub">Vom Image bis zum Nachweis unter Last.</p>
+
+  <div class="grid2">
+    <div class="card">
+      <h3>Image</h3>
+      <ul class="clean">
+        <li>Exec-Form in <code>CMD</code>/<code>ENTRYPOINT</code>; Entrypoint-Skripte enden mit <code>exec</code></li>
+        <li>Die App ist PID 1 oder läuft unter <code>tini</code>/<code>dumb-init</code></li>
+        <li>Bei Bedarf <code>STOPSIGNAL</code> gesetzt (z. B. nginx: <code>SIGQUIT</code>)</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Anwendung</h3>
+      <ul class="clean">
+        <li>SIGTERM-Handler oder Server mit eingebautem Graceful Shutdown</li>
+        <li>Drain: keine neuen Verbindungen, laufende abschließen, Ressourcen schließen</li>
+        <li>Drain-Timeout &lt; Grace Period − preStop</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Pod-Spec</h3>
+      <ul class="clean">
+        <li><code>preStop.sleep</code> 3–10 s je nach Netzwerkpfad</li>
+        <li><code>terminationGracePeriodSeconds</code> passend gerechnet</li>
+        <li>Sidecars als native Sidecars (<code>initContainers</code> mit <code>restartPolicy: Always</code>)</li>
+        <li>Rolling Update mit <code>maxUnavailable: 0</code> bei kritischen Diensten</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Cluster</h3>
+      <ul class="clean">
+        <li>PodDisruptionBudget für jeden Dienst mit &gt; 1 Replica</li>
+        <li>kubelet <code>shutdownGracePeriod</code> konfiguriert</li>
+        <li>Deregistration Delay externer LBs bekannt und auf preStop abgestimmt</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Nachweis</h3>
+    <ul class="clean">
+      <li>Lasttest während <code>kubectl rollout restart</code> mit 0 Fehlern</li>
+    </ul>
+  </div>
+</section>
+
+</main>
+
+<footer>Quellen: Kubernetes – <a href="https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-termination"><i>Termination of Pods</i></a> · <a href="https://kubernetes.io/docs/concepts/containers/container-lifecycle-hooks/"><i>Container Lifecycle Hooks</i></a> · <a href="https://www.kubernetes.dev/resources/keps/3960/"><i>KEP-3960 Pod lifecycle sleep action</i></a> · <a href="https://www.kubernetes.dev/resources/keps/4818/"><i>KEP-4818 Allow zero value for Sleep Action</i></a> · <a href="https://www.kubernetes.dev/resources/keps/4960/"><i>KEP-4960 Container Stop Signals</i></a> · <a href="https://kubernetes.io/blog/2025/05/14/kubernetes-v1-33-updates-to-container-lifecycle/"><i>Kubernetes v1.33: Updates to Container Lifecycle</i></a> · <a href="https://kubernetes.io/docs/concepts/cluster-administration/node-shutdown/"><i>Graceful Node Shutdown</i></a> · <a href="https://kubernetes.io/docs/tasks/run-application/configure-pdb/"><i>Specifying a Disruption Budget</i></a>. Stand November 2026: Kubernetes 1.32+.</footer>
+
+</body>
+</html>
