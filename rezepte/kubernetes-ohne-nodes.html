@@ -1,0 +1,929 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kubernetes ohne Nodes – Substrate, Ergebnisse und signierte Nachweise</title>
+<meta name="rezept-kategorie"    content="allgemein">
+<meta name="rezept-beschreibung" content="Konzept und Prototyp einer Kubernetes-Infrastruktur, die Arbeit nach Ergebnis, Rechenphysik, Energie und CO₂ statt nach Nodes plant: Substrate, Mandate, signierte Receipts, dreistufige Planung, Grenzen und Migrationspfad.">
+<meta name="rezept-stand"        content="Konzept · 12/2026">
+<meta name="rezept-suche"        content="kubernetes ohne nodes nodeless substrat substrate problem mandate receipt link physis kuberoot cozystack ænix aenix ergebnis-scheduler pareto-front energie co2 joule rechenphysik analog quanten neuromorph pull-modell lease ed25519 identität jurisdiktion spiffe mcp agenten dra resourceslice dynamic resource allocation pue digital twin zukunft konzept prototyp">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:#33394a;
+  --ink-soft:#5c6376;
+  --paper:#fbfaf7;
+  --card:#ffffff;
+  --line:#e9e6df;
+  --code-bg:#31364a;
+  --code-ink:#e8eaf2;
+  --mint:#d9f2e4;      --mint-deep:#2f8f6b;
+  --sky:#dcebf9;       --sky-deep:#2d6fa8;
+  --lav:#e7e2f7;       --lav-deep:#6b5bb5;
+  --peach:#fbe6d7;     --peach-deep:#c2703d;
+  --butter:#faf0cf;    --butter-deep:#a5842a;
+  --rose:#f9e0e6;      --rose-deep:#b34f6d;
+  --aqua:#d7eff0;      --aqua-deep:#2b8288;
+  --r-lg:26px; --r-md:18px; --r-sm:12px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth;scroll-padding-top:90px}
+body{font-family:'Inter',sans-serif;background:var(--paper);color:var(--ink);line-height:1.65;font-size:16px}
+h1,h2,h3,h4{font-family:'Sora',sans-serif;line-height:1.2}
+
+/* ---------- Kopf ---------- */
+header{max-width:1060px;margin:0 auto;padding:56px 24px 8px}
+.kicker{display:inline-block;background:var(--lav);color:var(--lav-deep);font-weight:600;font-size:.8rem;letter-spacing:.08em;text-transform:uppercase;padding:6px 14px;border-radius:999px;margin-bottom:18px}
+header h1{font-size:clamp(1.9rem,4.5vw,3rem);font-weight:800;letter-spacing:-.02em}
+header h1 span{color:var(--mint-deep)}
+.lede{color:var(--ink-soft);max-width:640px;margin-top:14px;font-size:1.05rem}
+
+/* ---------- Route ---------- */
+.route{max-width:1060px;margin:34px auto 10px;padding:0 24px;display:grid;grid-template-columns:repeat(5,1fr);gap:12px}
+.route a{display:flex;flex-direction:column;gap:8px;text-decoration:none;color:var(--ink);background:var(--card);border:1.5px solid var(--line);border-radius:var(--r-md);padding:16px 14px;transition:transform .15s ease,box-shadow .15s ease}
+.route a:hover,.route a:focus-visible{transform:translateY(-3px);box-shadow:0 8px 22px rgba(60,60,90,.10);outline:none}
+.route .dot{width:34px;height:34px;border-radius:12px;display:grid;place-items:center;font-family:'Sora';font-weight:700;font-size:.9rem}
+.route .t{font-weight:600;font-size:.86rem;line-height:1.3}
+.route .s{font-size:.74rem;color:var(--ink-soft)}
+.route a:nth-child(1) .dot{background:var(--aqua);color:var(--aqua-deep)}
+.route a:nth-child(2) .dot{background:var(--mint);color:var(--mint-deep)}
+.route a:nth-child(3) .dot{background:var(--sky);color:var(--sky-deep)}
+.route a:nth-child(4) .dot{background:var(--lav);color:var(--lav-deep)}
+.route a:nth-child(5) .dot{background:var(--peach);color:var(--peach-deep)}
+.route a:nth-child(6) .dot{background:var(--butter);color:var(--butter-deep)}
+.route a:nth-child(7) .dot{background:var(--rose);color:var(--rose-deep)}
+.route a:nth-child(8) .dot{background:var(--mint);color:var(--mint-deep)}
+.route a:nth-child(9) .dot{background:var(--sky);color:var(--sky-deep)}
+.route a:nth-child(10) .dot{background:var(--lav);color:var(--lav-deep)}
+.route a:nth-child(11) .dot{background:var(--peach);color:var(--peach-deep)}
+.route a:nth-child(12) .dot{background:var(--butter);color:var(--butter-deep)}
+.route a:nth-child(13) .dot{background:var(--rose);color:var(--rose-deep)}
+
+/* ---------- Sticky-Nav ---------- */
+nav{position:sticky;top:0;z-index:50;background:rgba(251,250,247,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);margin-top:26px}
+nav .wrap{max-width:1060px;margin:0 auto;padding:10px 24px;display:flex;gap:8px;overflow-x:auto}
+nav a{white-space:nowrap;text-decoration:none;font-size:.82rem;font-weight:600;color:var(--ink-soft);padding:7px 14px;border-radius:999px;border:1px solid transparent}
+nav a:hover{background:var(--card);border-color:var(--line);color:var(--ink)}
+
+/* ---------- Sektionen ---------- */
+main{max-width:1060px;margin:0 auto;padding:20px 24px 90px}
+section{margin-top:64px}
+.sec-head{display:flex;align-items:center;gap:16px;margin-bottom:8px}
+.badge{width:52px;height:52px;border-radius:16px;display:grid;place-items:center;font-family:'Sora';font-weight:800;font-size:1.25rem;flex-shrink:0}
+section h2{font-size:clamp(1.4rem,3vw,1.9rem);font-weight:700}
+.sec-sub{color:var(--ink-soft);margin-bottom:22px;max-width:720px}
+.aqua .badge{background:var(--aqua);color:var(--aqua-deep)}
+.mint .badge{background:var(--mint);color:var(--mint-deep)}
+.sky .badge{background:var(--sky);color:var(--sky-deep)}
+.lav .badge{background:var(--lav);color:var(--lav-deep)}
+.peach .badge{background:var(--peach);color:var(--peach-deep)}
+.butter .badge{background:var(--butter);color:var(--butter-deep)}
+.rose .badge{background:var(--rose);color:var(--rose-deep)}
+
+/* ---------- Karten & Schritte ---------- */
+.card{background:var(--card);border:1.5px solid var(--line);border-radius:var(--r-lg);padding:26px 28px;margin-bottom:20px}
+.card h3{font-size:1.08rem;margin-bottom:14px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+ol.steps{list-style:none;counter-reset:s;display:flex;flex-direction:column;gap:14px}
+ol.steps li{counter-increment:s;display:grid;grid-template-columns:34px 1fr;gap:14px;align-items:start}
+ol.steps li::before{content:counter(s);width:30px;height:30px;border-radius:10px;display:grid;place-items:center;font-family:'Sora';font-weight:700;font-size:.85rem;margin-top:2px}
+.aqua ol.steps li::before{background:var(--aqua);color:var(--aqua-deep)}
+.mint ol.steps li::before{background:var(--mint);color:var(--mint-deep)}
+.sky ol.steps li::before{background:var(--sky);color:var(--sky-deep)}
+.lav ol.steps li::before{background:var(--lav);color:var(--lav-deep)}
+.peach ol.steps li::before{background:var(--peach);color:var(--peach-deep)}
+.butter ol.steps li::before{background:var(--butter);color:var(--butter-deep)}
+.rose ol.steps li::before{background:var(--rose);color:var(--rose-deep)}
+.steps b{font-weight:600}
+.steps small{display:block;color:var(--ink-soft);font-size:.86rem;margin-top:2px}
+
+ul.clean{list-style:none;display:flex;flex-direction:column;gap:10px}
+ul.clean li{padding-left:24px;position:relative}
+ul.clean li::before{content:"";position:absolute;left:4px;top:.62em;width:9px;height:9px;border-radius:3px;background:var(--line)}
+.aqua ul.clean li::before{background:var(--aqua-deep)}
+.mint ul.clean li::before{background:var(--mint-deep)}
+.sky ul.clean li::before{background:var(--sky-deep)}
+.lav ul.clean li::before{background:var(--lav-deep)}
+.peach ul.clean li::before{background:var(--peach-deep)}
+.butter ul.clean li::before{background:var(--butter-deep)}
+.rose ul.clean li::before{background:var(--rose-deep)}
+
+/* ---------- Code ---------- */
+pre{background:var(--code-bg);color:var(--code-ink);border-radius:var(--r-sm);padding:16px 18px;overflow-x:auto;font-family:'JetBrains Mono',monospace;font-size:.82rem;line-height:1.6;margin:10px 0}
+code{font-family:'JetBrains Mono',monospace;font-size:.85em;background:#efede7;border-radius:6px;padding:2px 6px}
+pre code{background:none;padding:0;font-size:1em}
+pre .c{color:#9aa3c0}
+
+/* ---------- Hinweisboxen ---------- */
+.note,.warn,.mnemo{border-radius:var(--r-md);padding:14px 18px;margin:14px 0;font-size:.92rem}
+.note{background:var(--sky)}
+.warn{background:var(--rose)}
+.mnemo{background:var(--butter)}
+.note b,.warn b,.mnemo b{font-weight:700}
+.mnemo::before{content:"🧠 Merkbild · ";font-weight:700}
+.warn::before{content:"⚠️ ";font-weight:700}
+
+/* ---------- Tabellen ---------- */
+table{width:100%;border-collapse:separate;border-spacing:0;font-size:.88rem;margin:10px 0}
+th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-family:'Sora';font-size:.78rem;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-soft)}
+tr:last-child td{border-bottom:none}
+thead th:first-child{border-top-left-radius:var(--r-sm)}
+thead th:last-child{border-top-right-radius:var(--r-sm)}
+thead{background:var(--paper)}
+.scroll-x{overflow-x:auto}
+.scroll-x table{min-width:640px}
+
+
+/* ---------- Details ---------- */
+details{border:1.5px solid var(--line);border-radius:var(--r-md);margin:12px 0;background:var(--card)}
+details summary{cursor:pointer;padding:14px 18px;font-weight:600;font-size:.94rem;list-style:none;display:flex;align-items:center;gap:10px}
+details summary::before{content:"+";font-family:'Sora';font-weight:700;width:24px;height:24px;border-radius:8px;background:var(--paper);display:grid;place-items:center;flex-shrink:0}
+details[open] summary::before{content:"–"}
+details .inner{padding:0 18px 18px}
+summary::-webkit-details-marker{display:none}
+
+footer{max-width:1060px;margin:0 auto;padding:30px 24px 60px;color:var(--ink-soft);font-size:.82rem;border-top:1px solid var(--line)}
+footer a{color:var(--ink-soft)}
+
+@media(max-width:820px){
+  .route{grid-template-columns:repeat(2,1fr)}
+  .grid2{grid-template-columns:1fr}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.route a{transition:none}}
+</style>
+</head>
+<body>
+
+<header>
+  <span class="kicker">Zukunftskonzept · Prototyp physis · Cozystack-Umfeld</span>
+  <h1>Kubernetes ohne Nodes:<br>Substrate, Ergebnisse und <span>signierte Nachweise</span></h1>
+  <p class="lede">Ein Konzept samt Prototyp, das Arbeit nicht mehr nach Kernen und Nodes plant, sondern nach Ergebnis, Physik, Energie und CO₂. Die Kubernetes-API bleibt, das Modell darunter ändert sich. Dreizehn Abschnitte von den Grundannahmen über Objektmodell und Planung bis zu Messwerten, Grenzen und Migrationspfad.</p>
+</header>
+
+<div class="route">
+  <a href="#ueberblick"><span class="dot">0</span><span class="t">Überblick</span><span class="s">Ergebnis statt Node</span></a>
+  <a href="#ausgangslage"><span class="dot">1</span><span class="t">Ausgangslage</span><span class="s">Annahmen von gestern</span></a>
+  <a href="#trends"><span class="dot">2</span><span class="t">Trends</span><span class="s">Was das Modell verändert</span></a>
+  <a href="#verschiebungen"><span class="dot">3</span><span class="t">Drei Verschiebungen</span><span class="s">Substrat, Ergebnis, Identität</span></a>
+  <a href="#objektmodell"><span class="dot">4</span><span class="t">Objektmodell</span><span class="s">Fünf CRDs</span></a>
+  <a href="#ablauf"><span class="dot">5</span><span class="t">Ablauf</span><span class="s">Vom Problem zum Receipt</span></a>
+  <a href="#planung"><span class="dot">6</span><span class="t">Dreistufige Planung</span><span class="s">Global, Site, Lokal</span></a>
+  <a href="#komponenten"><span class="dot">7</span><span class="t">Komponenten</span><span class="s">Prototyp physis</span></a>
+  <a href="#identitaet"><span class="dot">8</span><span class="t">Identität</span><span class="s">Netzwerk, Jurisdiktion</span></a>
+  <a href="#agenten-api"><span class="dot">9</span><span class="t">API für Agenten</span><span class="s">Idempotent, begrenzt</span></a>
+  <a href="#ergebnisse"><span class="dot">10</span><span class="t">Ergebnisse</span><span class="s">und Grenzen</span></a>
+  <a href="#migration"><span class="dot">11</span><span class="t">Migrationspfad</span><span class="s">Kern und Erweiterung</span></a>
+  <a href="#begriffe"><span class="dot">12</span><span class="t">Begriffe</span><span class="s">Kurz erklärt</span></a>
+</div>
+
+<nav><div class="wrap">
+  <a href="#ueberblick">0 · Überblick</a>
+  <a href="#ausgangslage">1 · Ausgangslage</a>
+  <a href="#trends">2 · Trends</a>
+  <a href="#verschiebungen">3 · Verschiebungen</a>
+  <a href="#objektmodell">4 · Objektmodell</a>
+  <a href="#ablauf">5 · Ablauf</a>
+  <a href="#planung">6 · Planung</a>
+  <a href="#komponenten">7 · Komponenten</a>
+  <a href="#identitaet">8 · Identität</a>
+  <a href="#agenten-api">9 · Agenten-API</a>
+  <a href="#ergebnisse">10 · Ergebnisse</a>
+  <a href="#migration">11 · Migration</a>
+  <a href="#begriffe">12 · Begriffe</a>
+</div></nav>
+
+<main>
+
+<!-- ================= 0 ÜBERBLICK ================= -->
+<section id="ueberblick" class="aqua">
+  <div class="sec-head"><div class="badge">0</div><h2>Überblick</h2></div>
+  <p class="sec-sub">Heute plant Kubernetes <b>Pods auf Nodes</b>. Ein Node ist eine Linux-Maschine mit kubelet und Container-Runtime, beschrieben durch CPU-Kerne, RAM und Labels. Im Konzept „Kubernetes ohne Nodes“ dreht sich das um.</p>
+
+  <div class="warn"><b>Einordnung:</b> Beschrieben wird ein Zukunftskonzept samt Prototyp, kein produktionsreifes Produkt. Die genannten Messwerte beruhen größtenteils auf Simulationen und emulierter Hardware.</div>
+
+  <div class="card">
+    <ul class="clean">
+      <li>Der Nutzer beschreibt <b>das gewünschte Ergebnis</b>: Qualität, Frist, Budget, Datenort.</li>
+      <li>Das System entscheidet selbst, <b>welche Rechenphysik</b> (CPU, GPU, Analog, Quanten …), <b>welcher Ort</b> und <b>welcher Zeitpunkt</b> am besten passen – gemessen an Energie, CO₂ und Preis.</li>
+      <li>Rechenressourcen heißen nicht mehr Node, sondern <b>Substrat</b>.</li>
+      <li>Jedes Ergebnis wird mit einem <b>signierten Nachweis (Receipt)</b> belegt.</li>
+    </ul>
+    <p style="margin-top:12px">Die Kubernetes-API bleibt erhalten. Alle neuen Objekte sind CRDs – <code>kubectl</code>, RBAC und GitOps funktionieren weiter.</p>
+  </div>
+
+  <div class="card">
+    <svg viewBox="0 0 860 330" width="100%" style="max-width:840px;display:block;margin:6px auto" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Heute: Eine Pod-Spec mit CPU 4 und RAM 8Gi geht an den kube-scheduler, der sie auf einen Node mit Linux und kubelet setzt. Im Konzept: Ein Problem mit Ziel, Frist und Budget geht an einen Ergebnis-Scheduler, der ein Substrat mit beliebiger Rechenphysik wählt; heraus kommt ein Receipt als signierter Nachweis. Die API bleibt, das Modell ändert sich." font-family="Inter, sans-serif">
+      <defs>
+        <marker id="ov-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--ink-soft)"/></marker>
+        <marker id="ov-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--aqua-deep)"/></marker>
+      </defs>
+
+      <rect x="20" y="20" width="340" height="290" rx="16" fill="var(--paper)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="40" y="44" font-family="Sora,sans-serif" font-weight="700" font-size="12.5" fill="var(--ink-soft)">Heute</text>
+      <rect x="80" y="60" width="220" height="50" rx="10" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="190" y="81" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--ink)">Pod-Spec</text>
+      <text x="190" y="98" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="var(--ink-soft)">CPU: 4, RAM: 8Gi</text>
+      <rect x="80" y="145" width="220" height="44" rx="10" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="190" y="172" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--ink)">kube-scheduler</text>
+      <rect x="80" y="224" width="220" height="50" rx="10" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="190" y="245" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--ink)">Node</text>
+      <text x="190" y="262" text-anchor="middle" font-size="10" fill="var(--ink-soft)">Linux + kubelet</text>
+      <path d="M190 110 V141" fill="none" stroke="var(--ink-soft)" stroke-width="1.5" marker-end="url(#ov-a)"/>
+      <path d="M190 189 V220" fill="none" stroke="var(--ink-soft)" stroke-width="1.5" marker-end="url(#ov-a)"/>
+
+      <rect x="500" y="20" width="340" height="290" rx="16" fill="var(--aqua)" stroke="var(--aqua-deep)" stroke-width="1.5"/>
+      <text x="520" y="44" font-family="Sora,sans-serif" font-weight="700" font-size="12.5" fill="var(--aqua-deep)">Konzept</text>
+      <rect x="560" y="54" width="220" height="44" rx="10" fill="var(--card)" stroke="var(--aqua-deep)" stroke-width="1.4"/>
+      <text x="670" y="73" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--ink)">Problem</text>
+      <text x="670" y="89" text-anchor="middle" font-size="10" fill="var(--ink-soft)">Ziel, Frist, Budget</text>
+      <rect x="560" y="118" width="220" height="40" rx="10" fill="var(--card)" stroke="var(--aqua-deep)" stroke-width="1.4"/>
+      <text x="670" y="143" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--ink)">Ergebnis-Scheduler</text>
+      <rect x="560" y="178" width="220" height="44" rx="10" fill="var(--card)" stroke="var(--aqua-deep)" stroke-width="1.4"/>
+      <text x="670" y="197" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--ink)">Substrat</text>
+      <text x="670" y="213" text-anchor="middle" font-size="10" fill="var(--ink-soft)">beliebige Rechenphysik</text>
+      <rect x="560" y="242" width="220" height="44" rx="10" fill="var(--butter)" stroke="var(--butter-deep)" stroke-width="1.4"/>
+      <text x="670" y="261" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--butter-deep)">Receipt</text>
+      <text x="670" y="277" text-anchor="middle" font-size="10" fill="var(--butter-deep)">signierter Nachweis</text>
+      <path d="M670 98 V114" fill="none" stroke="var(--aqua-deep)" stroke-width="1.5" marker-end="url(#ov-b)"/>
+      <path d="M670 158 V174" fill="none" stroke="var(--aqua-deep)" stroke-width="1.5" marker-end="url(#ov-b)"/>
+      <path d="M670 222 V238" fill="none" stroke="var(--aqua-deep)" stroke-width="1.5" marker-end="url(#ov-b)"/>
+
+      <path d="M360 165 H496" fill="none" stroke="var(--ink-soft)" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#ov-a)"/>
+      <text x="428" y="150" text-anchor="middle" font-size="10" fill="var(--ink-soft)">API bleibt,</text>
+      <text x="428" y="186" text-anchor="middle" font-size="10" fill="var(--ink-soft)">Modell ändert sich</text>
+    </svg>
+  </div>
+
+  <div class="mnemo"><b>Heute bestellt man ein bestimmtes Auto mit vier Sitzen.</b> Im Konzept gibt man nur Ziel, Ankunftszeit und Budget an – ob Bahn, Rad oder Auto, entscheidet das System.</div>
+</section>
+
+<!-- ================= 1 AUSGANGSLAGE ================= -->
+<section id="ausgangslage" class="mint">
+  <div class="sec-head"><div class="badge">1</div><h2>Ausgangslage: Annahmen von gestern</h2></div>
+  <p class="sec-sub">Kubernetes stammt konzeptionell von Googles Borg ab. Daraus ergeben sich Grundannahmen, die bis heute gelten.</p>
+
+  <div class="card">
+    <table>
+      <thead><tr><th>Annahme</th><th>Ausprägung in Kubernetes</th></tr></thead>
+      <tbody>
+        <tr><td>Rechenleistung = Linux-Maschine</td><td><code>Node</code>-Objekt, kubelet, Container-Runtime</td></tr>
+        <tr><td>Arbeit = Container</td><td>Pod als kleinste Einheit</td></tr>
+        <tr><td>Ressourcen = Kerne und Bytes</td><td><code>requests</code>/<code>limits</code> in CPU und Memory</td></tr>
+        <tr><td>Adresse = IP</td><td>Pod-IP, Service-IP, CNI</td></tr>
+        <tr><td>Nutzer = Mensch mit YAML</td><td>Deklarative Manifeste, menschliche Reviews</td></tr>
+      </tbody>
+    </table>
+    <p>Das Konzept geht davon aus, dass mehrere dieser Annahmen in 10–20 Jahren nicht mehr tragen.</p>
+  </div>
+</section>
+
+<!-- ================= 2 TRENDS ================= -->
+<section id="trends" class="sky">
+  <div class="sec-head"><div class="badge">2</div><h2>Trends, die das Modell verändern</h2></div>
+  <p class="sec-sub">Vier Entwicklungen, aus denen das Konzept seine Anforderungen ableitet.</p>
+
+  <div class="card">
+    <table>
+      <thead><tr><th>Trend</th><th>Konsequenz für die Infrastruktur</th></tr></thead>
+      <tbody>
+        <tr><td><b>Energie wird der Engpass</b>, nicht Chips</td><td>Planung muss Joule und CO₂ kennen, nicht nur Kerne</td></tr>
+        <tr><td><b>Rechenphysik wird vielfältig</b> (analog, neuromorph, photonisch, Quanten, reversibel, biologisch)</td><td>„Linux-Maschine“ ist nur noch eine Option von vielen</td></tr>
+        <tr><td><b>Agenten werden Hauptnutzer der APIs</b></td><td>API muss maschinenfreundlich, idempotent und begrenzbar sein</td></tr>
+        <tr><td><b>Vertrauen muss prüfbar sein</b></td><td>Ergebnisse brauchen kryptografische Nachweise</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ================= 3 VERSCHIEBUNGEN ================= -->
+<section id="verschiebungen" class="lav">
+  <div class="sec-head"><div class="badge">3</div><h2>Die drei Verschiebungen</h2></div>
+  <p class="sec-sub">Drei Grundbegriffe von heute werden durch neue ersetzt.</p>
+
+  <div class="card">
+    <svg viewBox="0 0 860 230" width="100%" style="max-width:840px;display:block;margin:6px auto" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Drei Verschiebungen: Node wird zu Substrat, beschrieben über Physik. Ressourcenanfrage mit CPU und RAM wird zu Ergebnisanfrage mit Qualität, Frist und Budget. IP-Adresse wird zu kryptografischer Identität mit Ed25519-Schlüssel." font-family="Inter, sans-serif">
+      <defs>
+        <marker id="vs-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--lav-deep)"/></marker>
+      </defs>
+      <g>
+        <rect x="60" y="16" width="260" height="56" rx="12" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+        <text x="190" y="49" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="12" fill="var(--ink-soft)">Node</text>
+        <path d="M320 44 H526" fill="none" stroke="var(--lav-deep)" stroke-width="1.8" marker-end="url(#vs-a)"/>
+        <text x="423" y="36" text-anchor="middle" font-size="10.5" fill="var(--lav-deep)">wird zu</text>
+        <rect x="530" y="16" width="270" height="56" rx="12" fill="var(--lav)" stroke="var(--lav-deep)" stroke-width="1.6"/>
+        <text x="665" y="40" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="12" fill="var(--lav-deep)">Substrat</text>
+        <text x="665" y="58" text-anchor="middle" font-size="10.5" fill="var(--lav-deep)">beschrieben über Physik</text>
+      </g>
+      <g>
+        <rect x="60" y="88" width="260" height="56" rx="12" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+        <text x="190" y="112" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="12" fill="var(--ink-soft)">Ressourcenanfrage</text>
+        <text x="190" y="130" text-anchor="middle" font-size="10.5" fill="var(--ink-soft)">CPU / RAM</text>
+        <path d="M320 116 H526" fill="none" stroke="var(--lav-deep)" stroke-width="1.8" marker-end="url(#vs-a)"/>
+        <text x="423" y="108" text-anchor="middle" font-size="10.5" fill="var(--lav-deep)">wird zu</text>
+        <rect x="530" y="88" width="270" height="56" rx="12" fill="var(--lav)" stroke="var(--lav-deep)" stroke-width="1.6"/>
+        <text x="665" y="112" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="12" fill="var(--lav-deep)">Ergebnisanfrage</text>
+        <text x="665" y="130" text-anchor="middle" font-size="10.5" fill="var(--lav-deep)">Qualität / Frist / Budget</text>
+      </g>
+      <g>
+        <rect x="60" y="160" width="260" height="56" rx="12" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+        <text x="190" y="193" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="12" fill="var(--ink-soft)">IP-Adresse</text>
+        <path d="M320 188 H526" fill="none" stroke="var(--lav-deep)" stroke-width="1.8" marker-end="url(#vs-a)"/>
+        <text x="423" y="180" text-anchor="middle" font-size="10.5" fill="var(--lav-deep)">wird zu</text>
+        <rect x="530" y="160" width="270" height="56" rx="12" fill="var(--lav)" stroke="var(--lav-deep)" stroke-width="1.6"/>
+        <text x="665" y="184" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="12" fill="var(--lav-deep)">Kryptografische Identität</text>
+        <text x="665" y="202" text-anchor="middle" font-size="10.5" fill="var(--lav-deep)">Ed25519-Schlüssel</text>
+      </g>
+    </svg>
+  </div>
+
+  <div class="card">
+    <h3>3.1 Substrat statt Node</h3>
+    <p>Ein Substrat beschreibt eine Rechenressource über ihre <b>Physik</b>: welche Operation es ausführen kann, Geschwindigkeit, Energie pro Operation, Präzision und Kalibrierung, Zone und Jurisdiktion.</p>
+    <div class="note"><b>Pull-Modell:</b> Substrate bekommen Arbeit <b>nicht zugewiesen</b>, sie <b>holen sie sich selbst ab</b>. Fällt ein Substrat aus, gibt es keinen Sonderfall – die Arbeit wird einfach nicht abgeholt und landet wieder im Pool.</div>
+  </div>
+
+  <div class="mnemo"><b>Wortherkunft:</b> lat. <i>substratum</i> = „das Daruntergelegte“. Das Substrat ist das, was unter der Rechnung liegt – so wie ein Nährboden unter einer Kultur oder ein Wafer unter einem Chip.</div>
+
+  <div class="grid2">
+    <div class="card">
+      <h3>3.2 Ergebnis statt Ressourcen</h3>
+      <p>Statt „4 Kerne, 8 GiB“ beschreibt der Nutzer, <b>was herauskommen soll</b>. Methode (Algorithmus), Physik, Ort und Startzeitpunkt wählt der Scheduler.</p>
+    </div>
+    <div class="card">
+      <h3>3.3 Identität statt IP-Adresse</h3>
+      <p>Jedes Substrat besitzt einen Ed25519-Schlüssel. Daraus wird eine selbstzertifizierende Adresse abgeleitet (Präfix <code>physis:</code>). Details in <a href="#identitaet">Abschnitt 8</a>.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 4 OBJEKTMODELL ================= -->
+<section id="objektmodell" class="peach">
+  <div class="sec-head"><div class="badge">4</div><h2>Objektmodell</h2></div>
+  <p class="sec-sub">Fünf CRDs, alle mit dem bestehenden Kubernetes-Werkzeug nutzbar.</p>
+
+  <div class="card">
+    <div class="scroll-x">
+      <table>
+        <thead><tr><th>Objekt</th><th>Ersetzt / ergänzt</th><th>Inhalt</th></tr></thead>
+        <tbody>
+          <tr><td><code>Problem</code></td><td>Pod, Job</td><td>Gewünschtes Ergebnis mit Qualität, Frist, Budget, Datenort</td></tr>
+          <tr><td><code>Substrate</code></td><td>Node</td><td>Rechenressource mit Physik, Modell, Zone, Jurisdiktion</td></tr>
+          <tr><td><code>Link</code></td><td>– (heute implizit im CNI)</td><td>Netzwerkverbindung mit Latenz, Bandbreite, Energie pro Byte, Jurisdiktion</td></tr>
+          <tr><td><code>Receipt</code></td><td>–</td><td>Signierter, verketteter Nachweis über ein Ergebnis</td></tr>
+          <tr><td><code>Mandate</code></td><td>– (teilweise ResourceQuota/RBAC)</td><td>Vom Menschen signierte Vollmacht: Budget, erlaubte Zonen, Gültigkeit, Autonomiestufe</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Beziehungen</h3>
+    <svg viewBox="0 0 860 440" width="100%" style="max-width:840px;display:block;margin:6px auto" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Objektbeziehungen: Ein Mandate mit Budget, Zonen, Gültigkeit, Autonomiestufe und Signatur des Menschen autorisiert viele Problems. Ein Problem mit Ziel, Qualität, Frist, Budget und Datenort wird von einem Substrate bearbeitet. Ein Substrate mit Physik, Modell, Zone, Jurisdiktion und Ed25519-Key ist über viele Links mit Latenz, Bandbreite, Energie pro Byte und Jurisdiktion verbunden und signiert viele Receipts. Ein Receipt mit Ergebnis-Hash, Signatur des Substrats und Vorgänger-Receipt ist mit seinem Vorgänger verkettet." font-family="Inter, sans-serif">
+      <defs>
+        <marker id="om-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--peach-deep)"/></marker>
+      </defs>
+
+      <!-- Mandate -->
+      <rect x="20" y="20" width="220" height="140" rx="12" fill="var(--card)" stroke="var(--peach-deep)" stroke-width="1.5"/>
+      <path d="M20 54 H240" stroke="var(--peach-deep)" stroke-width="1"/>
+      <rect x="20" y="20" width="220" height="34" rx="12" fill="var(--peach)"/>
+      <rect x="20" y="40" width="220" height="14" fill="var(--peach)"/>
+      <text x="130" y="42" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="12" fill="var(--peach-deep)">Mandate</text>
+      <text x="36" y="74" font-size="10.5" fill="var(--ink)">Budget</text>
+      <text x="36" y="91" font-size="10.5" fill="var(--ink)">Zonen</text>
+      <text x="36" y="108" font-size="10.5" fill="var(--ink)">Gültigkeit</text>
+      <text x="36" y="125" font-size="10.5" fill="var(--ink)">Autonomiestufe</text>
+      <text x="36" y="142" font-size="10.5" fill="var(--ink)">Signatur Mensch</text>
+
+      <!-- Problem -->
+      <rect x="320" y="20" width="220" height="140" rx="12" fill="var(--card)" stroke="var(--peach-deep)" stroke-width="1.5"/>
+      <rect x="320" y="20" width="220" height="34" rx="12" fill="var(--peach)"/>
+      <rect x="320" y="40" width="220" height="14" fill="var(--peach)"/>
+      <text x="430" y="42" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="12" fill="var(--peach-deep)">Problem</text>
+      <text x="336" y="74" font-size="10.5" fill="var(--ink)">Ziel</text>
+      <text x="336" y="91" font-size="10.5" fill="var(--ink)">Qualität</text>
+      <text x="336" y="108" font-size="10.5" fill="var(--ink)">Frist</text>
+      <text x="336" y="125" font-size="10.5" fill="var(--ink)">Budget</text>
+      <text x="336" y="142" font-size="10.5" fill="var(--ink)">Datenort</text>
+
+      <!-- Substrate -->
+      <rect x="320" y="250" width="220" height="140" rx="12" fill="var(--card)" stroke="var(--peach-deep)" stroke-width="1.5"/>
+      <rect x="320" y="250" width="220" height="34" rx="12" fill="var(--peach)"/>
+      <rect x="320" y="270" width="220" height="14" fill="var(--peach)"/>
+      <text x="430" y="272" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="12" fill="var(--peach-deep)">Substrate</text>
+      <text x="336" y="304" font-size="10.5" fill="var(--ink)">Physik</text>
+      <text x="336" y="321" font-size="10.5" fill="var(--ink)">Modell</text>
+      <text x="336" y="338" font-size="10.5" fill="var(--ink)">Zone</text>
+      <text x="336" y="355" font-size="10.5" fill="var(--ink)">Jurisdiktion</text>
+      <text x="336" y="372" font-size="10.5" fill="var(--ink)">Ed25519-Key</text>
+
+      <!-- Link -->
+      <rect x="620" y="250" width="220" height="122" rx="12" fill="var(--card)" stroke="var(--peach-deep)" stroke-width="1.5"/>
+      <rect x="620" y="250" width="220" height="34" rx="12" fill="var(--peach)"/>
+      <rect x="620" y="270" width="220" height="14" fill="var(--peach)"/>
+      <text x="730" y="272" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="12" fill="var(--peach-deep)">Link</text>
+      <text x="636" y="304" font-size="10.5" fill="var(--ink)">Latenz</text>
+      <text x="636" y="321" font-size="10.5" fill="var(--ink)">Bandbreite</text>
+      <text x="636" y="338" font-size="10.5" fill="var(--ink)">Energie pro Byte</text>
+      <text x="636" y="355" font-size="10.5" fill="var(--ink)">Jurisdiktion</text>
+
+      <!-- Receipt -->
+      <rect x="20" y="250" width="220" height="104" rx="12" fill="var(--card)" stroke="var(--butter-deep)" stroke-width="1.5"/>
+      <rect x="20" y="250" width="220" height="34" rx="12" fill="var(--butter)"/>
+      <rect x="20" y="270" width="220" height="14" fill="var(--butter)"/>
+      <text x="130" y="272" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="12" fill="var(--butter-deep)">Receipt</text>
+      <text x="36" y="304" font-size="10.5" fill="var(--ink)">Ergebnis-Hash</text>
+      <text x="36" y="321" font-size="10.5" fill="var(--ink)">Signatur Substrat</text>
+      <text x="36" y="338" font-size="10.5" fill="var(--ink)">Vorgänger-Receipt</text>
+
+      <!-- Beziehungen -->
+      <path d="M240 90 H316" fill="none" stroke="var(--peach-deep)" stroke-width="1.6" marker-end="url(#om-a)"/>
+      <text x="278" y="82" text-anchor="middle" font-size="10" fill="var(--peach-deep)">autorisiert</text>
+      <text x="246" y="104" font-size="9.5" fill="var(--ink-soft)">1</text>
+      <text x="306" y="104" font-size="9.5" fill="var(--ink-soft)">*</text>
+
+      <path d="M430 160 V246" fill="none" stroke="var(--peach-deep)" stroke-width="1.6" marker-end="url(#om-a)"/>
+      <text x="440" y="200" font-size="10" fill="var(--peach-deep)">wird bearbeitet von</text>
+      <text x="420" y="176" text-anchor="end" font-size="9.5" fill="var(--ink-soft)">1</text>
+      <text x="420" y="242" text-anchor="end" font-size="9.5" fill="var(--ink-soft)">1</text>
+
+      <path d="M540 320 H616" fill="none" stroke="var(--peach-deep)" stroke-width="1.6" marker-end="url(#om-a)"/>
+      <text x="578" y="312" text-anchor="middle" font-size="10" fill="var(--peach-deep)">verbunden</text>
+      <text x="578" y="338" text-anchor="middle" font-size="10" fill="var(--peach-deep)">über</text>
+      <text x="546" y="334" font-size="9.5" fill="var(--ink-soft)">*</text>
+      <text x="606" y="334" font-size="9.5" fill="var(--ink-soft)">*</text>
+
+      <path d="M320 320 H244" fill="none" stroke="var(--peach-deep)" stroke-width="1.6" marker-end="url(#om-a)"/>
+      <text x="282" y="312" text-anchor="middle" font-size="10" fill="var(--peach-deep)">signiert</text>
+      <text x="310" y="336" font-size="9.5" fill="var(--ink-soft)">1</text>
+      <text x="248" y="336" font-size="9.5" fill="var(--ink-soft)">*</text>
+
+      <path d="M70 354 C70 404, 170 404, 170 360" fill="none" stroke="var(--butter-deep)" stroke-width="1.6" marker-end="url(#om-a)"/>
+      <text x="120" y="420" text-anchor="middle" font-size="10" fill="var(--butter-deep)">verkettet (Vorgänger)</text>
+    </svg>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <h3><code>Mandate</code> ≈ ServiceAccount + RBAC + ResourceQuota</h3>
+      <p>In einem Objekt, aber mit menschlicher Signatur und Budget in Euro, Joule und CO₂.</p>
+    </div>
+    <div class="card">
+      <h3><code>Receipt</code> ≈ Audit-Log-Eintrag</h3>
+      <p>Aber kryptografisch signiert und verkettet.</p>
+    </div>
+  </div>
+
+  <div class="mnemo"><b>Receipts sind Git-Commits für Ergebnisse.</b> Jeder trägt einen Hash, eine Signatur und einen Zeiger auf seinen Vorgänger – wer an einem alten Eintrag dreht, bricht die Kette.</div>
+</section>
+
+<!-- ================= 5 ABLAUF ================= -->
+<section id="ablauf" class="butter">
+  <div class="sec-head"><div class="badge">5</div><h2>Ablauf eines Problems</h2></div>
+  <p class="sec-sub">Vom Einreichen über Planung und Abholung bis zum signierten Ergebnis – auch wenn die globale Ebene zwischendurch nicht erreichbar ist.</p>
+
+  <div class="card">
+    <svg viewBox="0 0 860 570" width="100%" style="max-width:840px;display:block;margin:6px auto" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Sequenz: Ein Mensch oder Agent legt per kubectl oder MCP ein Problem im kube-apiserver an. Der physis-scheduler beobachtet es, prüft das Mandat mit Budget, Zonen und Gültigkeit, bewertet Optionen aus Algorithmus, Physik, Substrat und Startzeit und schreibt einen Plan mit Pareto-Front. Ein physis-agent auf einem Substrat beansprucht die Arbeit per optimistischem Schreibzugriff, rechnet und signiert ein Receipt. Ist die globale Ebene erreichbar, schreibt er Ergebnis und Receipt in den API-Server; sonst speichert er das Receipt in einer lokalen Queue zwischen, die es später nachreicht. Der Mensch oder Agent erhält Status und Receipt-Kette. Meldet sich ein Substrat nicht, geht die Arbeit zurück in den Pool." font-family="Inter, sans-serif">
+      <defs>
+        <marker id="pb-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--butter-deep)"/></marker>
+        <marker id="pb-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--ink-soft)"/></marker>
+        <marker id="pb-c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--lav-deep)"/></marker>
+        <marker id="pb-d" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--mint-deep)"/></marker>
+      </defs>
+
+      <rect x="20" y="16" width="120" height="44" rx="12" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="80" y="35" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--ink)">Mensch</text>
+      <text x="80" y="51" text-anchor="middle" font-size="10" fill="var(--ink-soft)">oder Agent</text>
+      <rect x="185" y="16" width="130" height="44" rx="12" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="250" y="43" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--ink)">kube-apiserver</text>
+      <rect x="360" y="16" width="140" height="44" rx="12" fill="var(--butter)" stroke="var(--butter-deep)" stroke-width="1.6"/>
+      <text x="430" y="43" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--butter-deep)">physis-scheduler</text>
+      <rect x="540" y="16" width="140" height="44" rx="12" fill="var(--lav)" stroke="var(--lav-deep)" stroke-width="1.6"/>
+      <text x="610" y="35" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--lav-deep)">physis-agent</text>
+      <text x="610" y="51" text-anchor="middle" font-size="10" fill="var(--lav-deep)">auf dem Substrat</text>
+      <rect x="725" y="16" width="120" height="44" rx="12" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="785" y="43" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--ink)">Lokale Queue</text>
+
+      <path d="M80 60 V545" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="4 4"/>
+      <path d="M250 60 V545" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="4 4"/>
+      <path d="M430 60 V545" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="4 4"/>
+      <path d="M610 60 V545" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="4 4"/>
+      <path d="M785 60 V545" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="4 4"/>
+
+      <text x="165" y="86" text-anchor="middle" font-size="10" fill="var(--ink)">1 · Problem anlegen</text>
+      <text x="165" y="99" text-anchor="middle" font-size="9.5" fill="var(--ink-soft)">kubectl / MCP</text>
+      <path d="M82 106 H246" fill="none" stroke="var(--ink-soft)" stroke-width="1.6" marker-end="url(#pb-b)"/>
+
+      <text x="340" y="130" text-anchor="middle" font-size="10" fill="var(--butter-deep)">2 · Problem beobachten</text>
+      <path d="M252 138 H426" fill="none" stroke="var(--butter-deep)" stroke-width="1.6" marker-end="url(#pb-a)"/>
+
+      <rect x="345" y="152" width="170" height="30" rx="8" fill="var(--butter)" stroke="var(--butter-deep)" stroke-width="1.2"/>
+      <text x="430" y="171" text-anchor="middle" font-size="10" fill="var(--butter-deep)">3 · Mandat prüfen</text>
+      <rect x="320" y="192" width="220" height="44" rx="8" fill="var(--butter)" stroke="var(--butter-deep)" stroke-width="1.2"/>
+      <text x="430" y="210" text-anchor="middle" font-size="10" fill="var(--butter-deep)">4 · Optionen bewerten</text>
+      <text x="430" y="226" text-anchor="middle" font-size="9.5" fill="var(--butter-deep)">Algorithmus × Physik × Substrat × Startzeit</text>
+
+      <text x="340" y="258" text-anchor="middle" font-size="10" fill="var(--butter-deep)">5 · Plan mit Pareto-Front</text>
+      <path d="M428 266 H254" fill="none" stroke="var(--butter-deep)" stroke-width="1.6" marker-end="url(#pb-a)"/>
+
+      <rect x="345" y="284" width="170" height="16" fill="var(--card)"/>
+      <text x="430" y="296" text-anchor="middle" font-size="10" fill="var(--lav-deep)">6 · Arbeit beanspruchen (optimistisch)</text>
+      <path d="M608 306 H254" fill="none" stroke="var(--lav-deep)" stroke-width="1.6" marker-end="url(#pb-c)"/>
+
+      <rect x="525" y="318" width="170" height="30" rx="8" fill="var(--lav)" stroke="var(--lav-deep)" stroke-width="1.2"/>
+      <text x="610" y="337" text-anchor="middle" font-size="10" fill="var(--lav-deep)">7 · Rechnen, Receipt signieren</text>
+
+      <!-- alt -->
+      <rect x="200" y="362" width="640" height="128" rx="10" fill="none" stroke="var(--ink-soft)" stroke-width="1.2" stroke-dasharray="5 4"/>
+      <rect x="200" y="362" width="200" height="20" rx="6" fill="var(--paper)"/>
+      <text x="210" y="376" font-size="10" font-weight="600" fill="var(--ink-soft)">alt · globale Ebene erreichbar</text>
+      <rect x="345" y="388" width="170" height="16" fill="var(--card)"/>
+      <text x="430" y="400" text-anchor="middle" font-size="10" fill="var(--mint-deep)">Ergebnis + Receipt schreiben</text>
+      <path d="M608 410 H254" fill="none" stroke="var(--mint-deep)" stroke-width="1.6" marker-end="url(#pb-d)"/>
+      <path d="M200 424 H840" stroke="var(--ink-soft)" stroke-width="1" stroke-dasharray="3 3"/>
+      <text x="210" y="438" font-size="10" font-weight="600" fill="var(--ink-soft)">sonst</text>
+      <text x="697" y="444" text-anchor="middle" font-size="10" fill="var(--lav-deep)">Receipt zwischenspeichern</text>
+      <path d="M612 452 H781" fill="none" stroke="var(--lav-deep)" stroke-width="1.6" marker-end="url(#pb-c)"/>
+      <rect x="440" y="462" width="130" height="14" fill="var(--card)"/>
+      <text x="505" y="473" text-anchor="middle" font-size="10" fill="var(--ink-soft)">später nachreichen</text>
+      <path d="M783 480 H254" fill="none" stroke="var(--ink-soft)" stroke-width="1.4" stroke-dasharray="6 4" marker-end="url(#pb-b)"/>
+
+      <text x="165" y="508" text-anchor="middle" font-size="10" fill="var(--ink-soft)">Status + Receipt-Kette</text>
+      <path d="M248 516 H84" fill="none" stroke="var(--ink-soft)" stroke-width="1.4" stroke-dasharray="6 4" marker-end="url(#pb-b)"/>
+
+      <text x="520" y="532" text-anchor="middle" font-size="10.5" fill="var(--ink-soft)">Meldet sich ein Substrat nicht, geht die Arbeit zurück in den Pool.</text>
+    </svg>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <h3>Pareto-Front</h3>
+      <p>Der Scheduler gibt nicht nur eine Lösung aus, sondern die Menge der Optionen, bei denen sich kein Kriterium verbessern lässt, ohne ein anderes zu verschlechtern – z. B. „schneller, aber mehr CO₂“ gegenüber „langsamer, aber günstiger“.</p>
+    </div>
+    <div class="card">
+      <h3>Optimistischer Schreibzugriff</h3>
+      <p>Funktioniert wie das bekannte <code>resourceVersion</code>-Konzept in Kubernetes. Mehrere Substrate können versuchen, dieselbe Arbeit zu beanspruchen – nur der erste Schreibzugriff gewinnt, die anderen bekommen einen Konflikt.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 6 PLANUNG ================= -->
+<section id="planung" class="rose">
+  <div class="sec-head"><div class="badge">6</div><h2>Dreistufige Planung</h2></div>
+  <p class="sec-sub">Drei Ebenen entscheiden über unterschiedliche Dinge und signalisieren sich über Lease-Objekte.</p>
+
+  <div class="card">
+    <svg viewBox="0 0 860 230" width="100%" style="max-width:840px;display:block;margin:6px auto" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Drei Ebenen von links nach rechts: Global wählt Zone und Zeitpunkt anhand von Stromnetz-Prognosen, Site wählt das konkrete Substrat anhand der Warteschlangen, Lokal im Agent erhöht den Aufwand, wenn die Qualität sinkt. Zurück signalisieren Lokal an Site und Site an Global über Lease-Objekte." font-family="Inter, sans-serif">
+      <defs>
+        <marker id="pl-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--rose-deep)"/></marker>
+        <marker id="pl-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--ink-soft)"/></marker>
+      </defs>
+      <rect x="20" y="30" width="240" height="96" rx="14" fill="var(--rose)" stroke="var(--rose-deep)" stroke-width="1.6"/>
+      <text x="140" y="58" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="12.5" fill="var(--rose-deep)">Global</text>
+      <text x="140" y="82" text-anchor="middle" font-size="10.5" fill="var(--rose-deep)">wählt Zone und Zeitpunkt</text>
+      <text x="140" y="99" text-anchor="middle" font-size="10.5" fill="var(--rose-deep)">anhand von Stromnetz-Prognosen</text>
+
+      <rect x="310" y="30" width="240" height="96" rx="14" fill="var(--card)" stroke="var(--rose-deep)" stroke-width="1.5"/>
+      <text x="430" y="58" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="12.5" fill="var(--ink)">Site</text>
+      <text x="430" y="82" text-anchor="middle" font-size="10.5" fill="var(--ink-soft)">wählt konkretes Substrat</text>
+      <text x="430" y="99" text-anchor="middle" font-size="10.5" fill="var(--ink-soft)">anhand der Warteschlangen</text>
+
+      <rect x="600" y="30" width="240" height="96" rx="14" fill="var(--card)" stroke="var(--rose-deep)" stroke-width="1.5"/>
+      <text x="720" y="58" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="12.5" fill="var(--ink)">Lokal (im Agent)</text>
+      <text x="720" y="82" text-anchor="middle" font-size="10.5" fill="var(--ink-soft)">erhöht den Aufwand,</text>
+      <text x="720" y="99" text-anchor="middle" font-size="10.5" fill="var(--ink-soft)">wenn die Qualität sinkt</text>
+
+      <path d="M260 66 H306" fill="none" stroke="var(--rose-deep)" stroke-width="1.8" marker-end="url(#pl-a)"/>
+      <path d="M550 66 H596" fill="none" stroke="var(--rose-deep)" stroke-width="1.8" marker-end="url(#pl-a)"/>
+
+      <path d="M720 126 C720 180, 560 180, 434 132" fill="none" stroke="var(--ink-soft)" stroke-width="1.4" stroke-dasharray="6 4" marker-end="url(#pl-b)"/>
+      <path d="M430 126 C430 200, 260 200, 144 132" fill="none" stroke="var(--ink-soft)" stroke-width="1.4" stroke-dasharray="6 4" marker-end="url(#pl-b)"/>
+      <text x="600" y="186" text-anchor="middle" font-size="10" fill="var(--ink-soft)">Lease-Objekte</text>
+      <text x="300" y="206" text-anchor="middle" font-size="10" fill="var(--ink-soft)">Lease-Objekte</text>
+    </svg>
+  </div>
+
+  <div class="card">
+    <table>
+      <thead><tr><th>Ebene</th><th>Entscheidet über</th><th>Datengrundlage</th></tr></thead>
+      <tbody>
+        <tr><td><b>Global</b></td><td>Zone, Startzeit</td><td>Netzprognosen (Energiemix, CO₂-Intensität, Preis)</td></tr>
+        <tr><td><b>Site</b></td><td>Substrat</td><td>Warteschlangenlänge, Verfügbarkeit</td></tr>
+        <tr><td><b>Lokal</b></td><td>Rechenaufwand</td><td>Laufende Qualitätsmessung</td></tr>
+      </tbody>
+    </table>
+    <p>Die Ebenen signalisieren sich über <b>Lease-Objekte</b> – dasselbe Prinzip, das Kubernetes heute für Node-Heartbeats und Leader Election nutzt.</p>
+  </div>
+
+  <div class="mnemo"><b>Reisebüro, Rezeption, Gast.</b> Global ist das Reisebüro (welches Land, welche Woche), Site die Hotel-Rezeption (welches Zimmer), Lokal der Gast, der die Heizung hochdreht, wenn es kalt ist.</div>
+</section>
+
+<!-- ================= 7 KOMPONENTEN ================= -->
+<section id="komponenten" class="mint">
+  <div class="sec-head"><div class="badge">7</div><h2>Komponenten des Prototyps</h2></div>
+  <p class="sec-sub">Der Prototyp heißt <b>physis</b> (Apache 2.0, ca. 11.000 Zeilen Go) und stammt aus dem Cozystack-Umfeld. Installation als Helm-Chart oder Kubepkg.</p>
+
+  <div class="card">
+    <div class="scroll-x">
+      <table>
+        <thead><tr><th>Komponente</th><th>Aufgabe</th></tr></thead>
+        <tbody>
+          <tr><td><code>physis-scheduler</code></td><td>Prüft Mandate, plant Probleme</td></tr>
+          <tr><td><code>physis-agent</code></td><td>Läuft je Substrat, hält den Signaturschlüssel; mit <code>-listen</code> werden Endpunkte veröffentlicht</td></tr>
+          <tr><td><code>physis-mcp</code></td><td>MCP-Server für Agenten (Substrate auflisten, Plan abrufen, Problem einreichen, Status abfragen, Receipt-Kette prüfen)</td></tr>
+          <tr><td><code>physis-device</code></td><td>Minimaler Gerätekern; spricht JSON-Zeilen über stdin/stdout, braucht weder Netzwerk noch Linux, läuft auch als WebAssembly</td></tr>
+          <tr><td><code>physis-dra-bridge</code></td><td>Übersetzt DRA-<code>ResourceSlice</code>-Objekte in <code>Substrate</code>-Objekte</td></tr>
+          <tr><td><code>kuberoot-distro</code></td><td>Kubernetes-Distribution (Basis: Kubernetes 1.37) ohne Container: ein Node enthält nur Kernel, Init, API-Server und physis-Dienste – kein kubelet, kein containerd</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <svg viewBox="0 0 860 340" width="100%" style="max-width:840px;display:block;margin:6px auto" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Komponenten: Ein KI-Agent spricht mit physis-mcp, ein Mensch per kubectl oder GitOps direkt mit dem kube-apiserver samt etcd. In der Control Plane liegen außerdem die CRDs Problem, Substrate, Link, Receipt und Mandate, der physis-scheduler und die physis-dra-bridge, die ResourceSlices in Substrate übersetzt. Die Substrate – physis-agent für CPU, physis-agent für GPU und physis-device für Spezialhardware oder WASM – holen sich ihre Arbeit per Pull vom API-Server." font-family="Inter, sans-serif">
+      <defs>
+        <marker id="kp-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--ink-soft)"/></marker>
+        <marker id="kp-s" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M10 0 L0 5 L10 10 z" fill="var(--ink-soft)"/></marker>
+        <marker id="kp-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--lav-deep)"/></marker>
+        <marker id="kp-c" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M10 0 L0 5 L10 10 z" fill="var(--lav-deep)"/></marker>
+      </defs>
+
+      <rect x="20" y="44" width="120" height="40" rx="10" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="80" y="69" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11" fill="var(--ink)">KI-Agent</text>
+      <rect x="20" y="125" width="120" height="40" rx="10" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="80" y="150" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11" fill="var(--ink)">Mensch</text>
+
+      <rect x="170" y="20" width="420" height="300" rx="14" fill="var(--paper)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="186" y="314" font-size="10" fill="var(--ink-soft)">Control Plane (kuberoot / Kubernetes)</text>
+
+      <rect x="190" y="44" width="130" height="40" rx="10" fill="var(--mint)" stroke="var(--mint-deep)" stroke-width="1.4"/>
+      <text x="255" y="69" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="var(--mint-deep)">physis-mcp</text>
+      <rect x="440" y="44" width="130" height="40" rx="10" fill="var(--mint)" stroke="var(--mint-deep)" stroke-width="1.4"/>
+      <text x="505" y="69" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="var(--mint-deep)">physis-scheduler</text>
+      <rect x="290" y="120" width="180" height="50" rx="10" fill="var(--card)" stroke="var(--ink-soft)" stroke-width="1.5"/>
+      <text x="380" y="141" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--ink)">kube-apiserver</text>
+      <text x="380" y="158" text-anchor="middle" font-size="10" fill="var(--ink-soft)">+ etcd</text>
+      <rect x="290" y="190" width="180" height="64" rx="10" fill="var(--peach)" stroke="var(--peach-deep)" stroke-width="1.4"/>
+      <text x="380" y="210" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11" fill="var(--peach-deep)">CRDs</text>
+      <text x="380" y="227" text-anchor="middle" font-size="10" fill="var(--peach-deep)">Problem, Substrate, Link,</text>
+      <text x="380" y="242" text-anchor="middle" font-size="10" fill="var(--peach-deep)">Receipt, Mandate</text>
+      <path d="M380 170 V190" stroke="var(--ink-soft)" stroke-width="1.5"/>
+      <rect x="440" y="268" width="140" height="36" rx="10" fill="var(--mint)" stroke="var(--mint-deep)" stroke-width="1.4"/>
+      <text x="510" y="291" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="var(--mint-deep)">physis-dra-bridge</text>
+
+      <!-- Pfeile Control Plane -->
+      <path d="M140 64 H186" fill="none" stroke="var(--ink-soft)" stroke-width="1.5" marker-end="url(#kp-a)"/>
+      <path d="M255 84 C255 115, 270 140, 286 142" fill="none" stroke="var(--ink-soft)" stroke-width="1.5" marker-end="url(#kp-a)"/>
+      <path d="M140 145 H286" fill="none" stroke="var(--ink-soft)" stroke-width="1.5" marker-end="url(#kp-a)"/>
+      <text x="213" y="138" text-anchor="middle" font-size="9.5" fill="var(--ink-soft)">kubectl / GitOps</text>
+      <path d="M440 64 C400 64, 400 90, 400 116" fill="none" stroke="var(--ink-soft)" stroke-width="1.5" marker-start="url(#kp-s)" marker-end="url(#kp-a)"/>
+      <path d="M560 268 V160 H474" fill="none" stroke="var(--ink-soft)" stroke-width="1.5" marker-end="url(#kp-a)"/>
+      <text x="552" y="236" text-anchor="end" font-size="9" fill="var(--ink-soft)">ResourceSlice</text>
+      <text x="552" y="249" text-anchor="end" font-size="9" fill="var(--ink-soft)">→ Substrate</text>
+
+      <!-- Substrate -->
+      <rect x="620" y="20" width="220" height="300" rx="14" fill="var(--lav)" stroke="var(--lav-deep)" stroke-width="1.5"/>
+      <text x="636" y="314" font-size="10" fill="var(--lav-deep)">Substrate</text>
+      <rect x="640" y="40" width="180" height="56" rx="10" fill="var(--card)" stroke="var(--lav-deep)" stroke-width="1.4"/>
+      <text x="730" y="62" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="var(--ink)">physis-agent</text>
+      <text x="730" y="80" text-anchor="middle" font-size="10" fill="var(--ink-soft)">CPU</text>
+      <rect x="640" y="122" width="180" height="56" rx="10" fill="var(--card)" stroke="var(--lav-deep)" stroke-width="1.4"/>
+      <text x="730" y="144" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="var(--ink)">physis-agent</text>
+      <text x="730" y="162" text-anchor="middle" font-size="10" fill="var(--ink-soft)">GPU</text>
+      <rect x="640" y="204" width="180" height="56" rx="10" fill="var(--card)" stroke="var(--lav-deep)" stroke-width="1.4"/>
+      <text x="730" y="226" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="var(--ink)">physis-device</text>
+      <text x="730" y="244" text-anchor="middle" font-size="10" fill="var(--ink-soft)">Spezialhardware / WASM</text>
+
+      <path d="M640 68 C610 68, 615 135, 600 135" fill="none" stroke="var(--lav-deep)" stroke-width="1.4"/>
+      <path d="M640 150 C615 150, 615 135, 600 135" fill="none" stroke="var(--lav-deep)" stroke-width="1.4"/>
+      <path d="M640 232 C610 232, 615 135, 600 135" fill="none" stroke="var(--lav-deep)" stroke-width="1.4"/>
+      <path d="M600 135 H474" fill="none" stroke="var(--lav-deep)" stroke-width="1.8" marker-start="url(#kp-c)" marker-end="url(#kp-b)"/>
+      <text x="530" y="128" text-anchor="middle" font-size="10" font-weight="600" fill="var(--lav-deep)">Pull</text>
+    </svg>
+  </div>
+
+  <div class="note"><b>Bezug zu DRA:</b> Dynamic Resource Allocation ist heute der Kubernetes-Mechanismus, um spezielle Geräte (GPUs, FPGAs …) über <code>ResourceSlice</code> und <code>ResourceClaim</code> zu beschreiben. Die Bridge nutzt das als Einstieg: Was heute per DRA bekannt ist, wird automatisch zum Substrat.</div>
+</section>
+
+<!-- ================= 8 IDENTITÄT ================= -->
+<section id="identitaet" class="sky">
+  <div class="sec-head"><div class="badge">8</div><h2>Identität, Netzwerk und Jurisdiktion</h2></div>
+  <p class="sec-sub">Identität kommt aus dem Schlüssel, nicht aus der IP. Vor jeder Übertragung wird der Rechtsraum des Empfängers geprüft.</p>
+
+  <div class="card">
+    <svg viewBox="0 0 860 220" width="100%" style="max-width:840px;display:block;margin:6px auto" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Aus dem Ed25519-Schlüsselpaar entsteht der Public Key, daraus die physis-Adresse. Die Verbindung läuft über TLS 1.3 mit Key-Pinning gegen diese Adresse. Danach wird geprüft, ob die Jurisdiktion zulässig ist: wenn ja, werden Daten gesendet, wenn nein, wird die Übertragung verweigert." font-family="Inter, sans-serif">
+      <defs>
+        <marker id="id-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--sky-deep)"/></marker>
+        <marker id="id-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--mint-deep)"/></marker>
+        <marker id="id-c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--rose-deep)"/></marker>
+      </defs>
+      <rect x="20" y="84" width="115" height="52" rx="10" fill="var(--card)" stroke="var(--sky-deep)" stroke-width="1.4"/>
+      <text x="77" y="106" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--ink)">Ed25519-</text>
+      <text x="77" y="122" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--ink)">Schlüsselpaar</text>
+      <rect x="160" y="84" width="100" height="52" rx="10" fill="var(--card)" stroke="var(--sky-deep)" stroke-width="1.4"/>
+      <text x="210" y="114" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--ink)">Public Key</text>
+      <rect x="285" y="84" width="120" height="52" rx="10" fill="var(--sky)" stroke="var(--sky-deep)" stroke-width="1.4"/>
+      <text x="345" y="106" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="var(--sky-deep)">physis:…</text>
+      <text x="345" y="122" text-anchor="middle" font-size="10" fill="var(--sky-deep)">Adresse</text>
+      <rect x="430" y="84" width="120" height="52" rx="10" fill="var(--card)" stroke="var(--sky-deep)" stroke-width="1.4"/>
+      <text x="490" y="106" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--ink)">TLS 1.3</text>
+      <text x="490" y="122" text-anchor="middle" font-size="10" fill="var(--ink-soft)">Key-Pinning</text>
+      <rect x="575" y="82" width="130" height="56" rx="28" fill="var(--butter)" stroke="var(--butter-deep)" stroke-width="1.5"/>
+      <text x="640" y="106" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--butter-deep)">Jurisdiktion</text>
+      <text x="640" y="122" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--butter-deep)">zulässig?</text>
+
+      <path d="M135 110 H156" fill="none" stroke="var(--sky-deep)" stroke-width="1.5" marker-end="url(#id-a)"/>
+      <path d="M260 110 H281" fill="none" stroke="var(--sky-deep)" stroke-width="1.5" marker-end="url(#id-a)"/>
+      <path d="M405 110 H426" fill="none" stroke="var(--sky-deep)" stroke-width="1.5" marker-end="url(#id-a)"/>
+      <path d="M550 110 H571" fill="none" stroke="var(--sky-deep)" stroke-width="1.5" marker-end="url(#id-a)"/>
+
+      <rect x="740" y="30" width="100" height="44" rx="10" fill="var(--mint)" stroke="var(--mint-deep)" stroke-width="1.4"/>
+      <text x="790" y="57" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--mint-deep)">Daten senden</text>
+      <rect x="740" y="146" width="100" height="44" rx="10" fill="var(--rose)" stroke="var(--rose-deep)" stroke-width="1.4"/>
+      <text x="790" y="166" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--rose-deep)">Übertragung</text>
+      <text x="790" y="181" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--rose-deep)">verweigert</text>
+      <path d="M700 96 C718 96, 718 52, 736 52" fill="none" stroke="var(--mint-deep)" stroke-width="1.5" marker-end="url(#id-b)"/>
+      <text x="690" y="74" font-size="10" font-weight="600" fill="var(--mint-deep)">ja</text>
+      <path d="M700 124 C718 124, 718 168, 736 168" fill="none" stroke="var(--rose-deep)" stroke-width="1.5" marker-end="url(#id-c)"/>
+      <text x="676" y="160" font-size="10" font-weight="600" fill="var(--rose-deep)">nein</text>
+    </svg>
+  </div>
+
+  <div class="card">
+    <ul class="clean">
+      <li><b>Adresse:</b> Aus dem Ed25519-Public-Key jedes Substrats entsteht eine selbstzertifizierende Adresse (<code>physis:…</code>). Wer die Adresse kennt, kann die Identität prüfen – ohne externe CA.</li>
+      <li><b>Transport:</b> TLS 1.3 mit Prüfung des Schlüssels gegen die Adresse.</li>
+      <li><b>Jurisdiktion:</b> Vor jeder Datenübertragung wird geprüft, ob der Empfänger in einer zulässigen Rechtsordnung steht. Unzulässige Ziele bekommen keine Daten.</li>
+      <li><b>Links</b> sind eigene Objekte mit Kosten (Latenz, Bandbreite, Energie pro Byte) und Jurisdiktion.</li>
+    </ul>
+    <p style="margin-top:12px"><b>Vergleich zu heute:</b> Ähnlich wie bei SPIFFE/SPIRE wird Identität von der IP gelöst – nur dass hier die Adresse direkt aus dem Schlüssel abgeleitet wird.</p>
+  </div>
+
+  <div class="warn"><b>Jurisdiktion ist im Prototyp deklariert, nicht attestiert.</b> Es gibt keinen technischen Standortnachweis.</div>
+</section>
+
+<!-- ================= 9 AGENTEN-API ================= -->
+<section id="agenten-api" class="lav">
+  <div class="sec-head"><div class="badge">9</div><h2>API für Agenten</h2></div>
+  <p class="sec-sub">Die API ist primär für Maschinen ausgelegt.</p>
+
+  <div class="card">
+    <table>
+      <thead><tr><th>Mechanismus</th><th>Zweck</th></tr></thead>
+      <tbody>
+        <tr><td><code>requestID</code></td><td>Idempotenz – verhindert doppelte Ausführung bei Wiederholungen</td></tr>
+        <tr><td>Stabile <code>reasonCodes</code> (z. B. <code>BudgetExceeded</code>, <code>DeadlineTooShort</code>)</td><td>Maschinenlesbare Fehlergründe statt Freitext</td></tr>
+        <tr><td>Rate-Limit (Standard: 60 neue Probleme pro Namespace und Minute)</td><td>Schutz vor außer Kontrolle geratenen Agenten</td></tr>
+        <tr><td>MCP-Server</td><td>Standardisierter Zugang für KI-Agenten</td></tr>
+        <tr><td>Mandate mit Autonomiestufe</td><td>Mensch legt fest, wie weit ein Agent ohne Rückfrage gehen darf</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ================= 10 ERGEBNISSE ================= -->
+<section id="ergebnisse" class="peach">
+  <div class="sec-head"><div class="badge">10</div><h2>Ergebnisse und Grenzen</h2></div>
+  <p class="sec-sub">Die Zahlen stammen von den Entwicklern des Prototyps und überwiegend aus Simulationen.</p>
+
+  <div class="card">
+    <h3>10.1 Ergebnisse (laut Entwicklern)</h3>
+    <div class="scroll-x">
+      <table>
+        <thead><tr><th>Szenario</th><th>Ergebnis</th></tr></thead>
+        <tbody>
+          <tr><td>Digital Twin mit realen Netzdaten (Q3 2026), freie Wahl der Physik</td><td>−90 % Energie, −91 % CO₂ gegenüber heutigem Kubernetes-Verhalten</td></tr>
+          <tr><td>Dasselbe, pessimistisches Szenario</td><td>−84 % CO₂</td></tr>
+          <tr><td>Nur CPUs, CO₂-bewusste Planung</td><td>ca. −70 % CO₂ bei +9 % Energie</td></tr>
+          <tr><td>Physik-Abdeckung</td><td>18 modellierte Physiken, davon 2 real (CPU, Apple-M4-GPU), 16 emuliert</td></tr>
+          <tr><td>Konformität</td><td>17 Tests, bestanden auf 5 Testbeds (u. a. 4-Node-Hetzner-Cluster, Node ohne Container-Runtime)</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Kernaussage: Die <b>Wahl der Rechenphysik</b> bringt laut Simulation mehr als die Verschiebung nach Ort und Zeit allein.</p>
+  </div>
+
+  <div class="card">
+    <h3>10.2 Grenzen</h3>
+    <div class="scroll-x">
+      <table>
+        <thead><tr><th>Bereich</th><th>Einschränkung</th></tr></thead>
+        <tbody>
+          <tr><td>Hardware</td><td>16 von 18 Physiken emuliert; GPU-Leistung angenommen</td></tr>
+          <tr><td>Modelle</td><td>Gleiche Qualität auf verschiedenen Physiken per Konstruktion – echte Hardware unterscheidet sich in Präzision und Rauschen</td></tr>
+          <tr><td>Messwerte</td><td>Aus Simulation, nicht aus Produktivbetrieb; PUE pauschal 1,2</td></tr>
+          <tr><td>CO₂-Daten</td><td>Eigene Berechnungen ohne Stromimport/-export</td></tr>
+          <tr><td>Workloads</td><td>Klein und synthetisch; Testbeds sind VMs</td></tr>
+          <tr><td>Ausfallsicherheit</td><td>Von kuberoot selbst nicht getestet; Store-and-forward nur für kurze Unterbrechungen</td></tr>
+          <tr><td>Netzwerk</td><td>Mailbox-Fallback für Substrate hinter NAT noch nicht gebaut</td></tr>
+          <tr><td>Sicherheit</td><td>Receipts nicht fest an einen Agenten gebunden; Mandate pro Namespace statt pro Agent; Rate-Limit nur im Speicher</td></tr>
+          <tr><td>Tests</td><td>Konformitätssuite prüft Idempotenz noch nicht</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="mnemo"><b>Windkanal, nicht Straße.</b> Die Zahlen zeigen, was das Modell im Simulator kann. Wie es sich mit echter Hardware, echtem Rauschen und echten Ausfällen verhält, ist noch offen.</div>
+</section>
+
+<!-- ================= 11 MIGRATION ================= -->
+<section id="migration" class="butter">
+  <div class="sec-head"><div class="badge">11</div><h2>Migrationspfad für Kubernetes</h2></div>
+  <p class="sec-sub">Der Vorschlag lautet ausdrücklich: <b>Kubernetes nicht neu schreiben, sondern die Grenze zwischen Kern und Erweiterungen verschieben.</b></p>
+
+  <div class="card">
+    <h3>11.1 Was bleibt</h3>
+    <p>API-Server, Storage, CRDs, RBAC, Controller-Modell – stabilisiert als eigenes <b>Control-Plane-Profil ohne Nodes</b> mit eigenem Konformitätsprofil. Pod, Deployment und Job bleiben bestehen.</p>
+  </div>
+
+  <div class="card">
+    <h3>11.2 Was austauschbar wird</h3>
+    <div class="scroll-x">
+      <table>
+        <thead><tr><th>Bereich</th><th>Heute</th><th>Vorschlag</th></tr></thead>
+        <tbody>
+          <tr><td>Executor</td><td>kubelet</td><td>kubelet als eine von mehreren Implementierungen einer Substrat-Schnittstelle</td></tr>
+          <tr><td>Ressourcen</td><td>CPU, Memory, DRA</td><td>Kostenattribute (Energie, CO₂) in DRA, z. B. über ein KEP</td></tr>
+          <tr><td>Scheduling</td><td>kube-scheduler</td><td>Zusätzlicher, separater Ergebnis-Scheduler</td></tr>
+          <tr><td>Netzwerk</td><td>CNI, kube-proxy</td><td>Links als Objekte mit Kosten und Jurisdiktion</td></tr>
+          <tr><td>Abrechnung</td><td>Quotas in Kernen und Bytes</td><td>Signierte Receipts, Quoten in Joule und CO₂</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>11.3 Reihenfolge</h3>
+    <svg viewBox="0 0 860 150" width="100%" style="max-width:840px;display:block;margin:6px auto" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Drei Phasen: Phase 1, nicht brechend, Energiekennzahlen in DRA und Metriken. Phase 2, Spezifikationen und externe Komponenten. Phase 3, Node und Pod im Kern optional." font-family="Inter, sans-serif">
+      <defs>
+        <marker id="ph-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--butter-deep)"/></marker>
+      </defs>
+      <rect x="20" y="20" width="240" height="110" rx="14" fill="var(--butter)" stroke="var(--butter-deep)" stroke-width="1.6"/>
+      <text x="140" y="48" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="12.5" fill="var(--butter-deep)">Phase 1</text>
+      <text x="140" y="72" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--butter-deep)">nicht brechend</text>
+      <text x="140" y="92" text-anchor="middle" font-size="10.5" fill="var(--butter-deep)">Energiekennzahlen in DRA,</text>
+      <text x="140" y="108" text-anchor="middle" font-size="10.5" fill="var(--butter-deep)">Metriken</text>
+      <rect x="310" y="20" width="240" height="110" rx="14" fill="var(--card)" stroke="var(--butter-deep)" stroke-width="1.5"/>
+      <text x="430" y="48" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="12.5" fill="var(--ink)">Phase 2</text>
+      <text x="430" y="80" text-anchor="middle" font-size="10.5" fill="var(--ink-soft)">Spezifikationen und</text>
+      <text x="430" y="96" text-anchor="middle" font-size="10.5" fill="var(--ink-soft)">externe Komponenten</text>
+      <rect x="600" y="20" width="240" height="110" rx="14" fill="var(--card)" stroke="var(--butter-deep)" stroke-width="1.5"/>
+      <text x="720" y="48" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="12.5" fill="var(--ink)">Phase 3</text>
+      <text x="720" y="80" text-anchor="middle" font-size="10.5" fill="var(--ink-soft)">Node und Pod</text>
+      <text x="720" y="96" text-anchor="middle" font-size="10.5" fill="var(--ink-soft)">im Kern optional</text>
+      <path d="M260 75 H306" fill="none" stroke="var(--butter-deep)" stroke-width="1.8" marker-end="url(#ph-a)"/>
+      <path d="M550 75 H596" fill="none" stroke="var(--butter-deep)" stroke-width="1.8" marker-end="url(#ph-a)"/>
+    </svg>
+  </div>
+
+  <div class="card">
+    <h3>11.4 Pläne für Cozystack</h3>
+    <ol class="steps">
+      <li><div><b>Mandate und Budgets</b><small>in Joule, Gramm CO₂ und Euro pro Mandant, delegierbar an Agenten</small></div></li>
+      <li><div><b>Substrat-Katalog</b><small>neben dem Dienstkatalog, z. B. GPUs über die DRA-Bridge</small></div></li>
+      <li><div><b>Nachvollziehbare Abrechnung</b><small>mit Energiezählern, Netzdaten und signierten Receipts</small></div></li>
+      <li><div><b>Föderation</b><small>als Markt von Substraten über Links mit Kosten und Jurisdiktion</small></div></li>
+      <li><div><b>Plattform-Schnittstelle für Agenten</b><small>MCP, Trockenlauf, Idempotenz</small></div></li>
+      <li><div><b>Klassische Workloads</b><small>weiter auf Talos; kuberoot als Labor</small></div></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ================= 12 BEGRIFFE ================= -->
+<section id="begriffe" class="rose">
+  <div class="sec-head"><div class="badge">12</div><h2>Begriffe</h2></div>
+  <p class="sec-sub">Die neuen und die zum Verständnis nötigen Begriffe auf einen Blick.</p>
+
+  <div class="card">
+    <div class="scroll-x">
+      <table>
+        <thead><tr><th>Begriff</th><th>Bedeutung</th></tr></thead>
+        <tbody>
+          <tr><td><b>Substrat</b></td><td>Physisches Rechenmedium, beschrieben über seine Physik (ersetzt Node)</td></tr>
+          <tr><td><b>Problem</b></td><td>Arbeitsauftrag als gewünschtes Ergebnis statt Ressourcenanfrage</td></tr>
+          <tr><td><b>Mandate</b></td><td>Vom Menschen signierte Vollmacht mit Budget und Autonomiestufe</td></tr>
+          <tr><td><b>Receipt</b></td><td>Signierter, verketteter Nachweis über ein Ergebnis</td></tr>
+          <tr><td><b>Link</b></td><td>Netzwerkverbindung als Objekt mit Kosten und Jurisdiktion</td></tr>
+          <tr><td><b>Pareto-Front</b></td><td>Menge der Optionen, bei denen kein Kriterium verbessert werden kann, ohne ein anderes zu verschlechtern</td></tr>
+          <tr><td><b>Pull-Modell</b></td><td>Arbeiter holen sich Aufgaben selbst ab, statt sie zugewiesen zu bekommen</td></tr>
+          <tr><td><b>DRA</b></td><td>Dynamic Resource Allocation – Kubernetes-API zur Beschreibung spezieller Geräte</td></tr>
+          <tr><td><b>PUE</b></td><td>Power Usage Effectiveness – Verhältnis Gesamtenergie Rechenzentrum zu IT-Energie</td></tr>
+          <tr><td><b>MCP</b></td><td>Model Context Protocol – Standardschnittstelle für KI-Agenten zu Werkzeugen</td></tr>
+          <tr><td><b>Jurisdiktion</b></td><td>Rechtsraum, in dem ein Substrat oder Link steht</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="mnemo"><b>Sub-strat = das, was unter der Rechnung liegt.</b> Der klassische Node ist nur noch ein Untergrund unter vielen.</div>
+</section>
+
+</main>
+
+<footer>Quellen: Ænix – <a href="https://aenix.io/blog/2026/11/infrastructure-of-tomorrow-kubernetes-without-nodes/"><i>Infrastructure of tomorrow: Kubernetes without nodes</i></a> (Konzept und Prototyp physis, 9. November 2026) · Kubernetes – <a href="https://kubernetes.io/docs/concepts/scheduling-eviction/dynamic-resource-allocation/"><i>Dynamic Resource Allocation</i></a> · <a href="https://cozystack.io/"><i>Cozystack</i></a> · <a href="https://modelcontextprotocol.io/"><i>Model Context Protocol</i></a>. Stand Dezember 2026.</footer>
+
+</body>
+</html>
