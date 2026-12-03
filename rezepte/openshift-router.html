@@ -1,0 +1,969 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OpenShift Router – Ingress Controller, Routes und HAProxy</title>
+<meta name="rezept-kategorie"    content="netzwerk">
+<meta name="rezept-beschreibung" content="Wie der OpenShift Router funktioniert: Ingress Operator und IngressController, Weg einer Anfrage, Routes, TLS-Modi, Route Admission, Annotationen, Tuning, HAProxy-Version, Sharding, Fehlersuche und Abgrenzung zur Gateway API.">
+<meta name="rezept-stand"        content="OpenShift 4.20–5.0 · 11/2026">
+<meta name="rezept-suche"        content="openshift router ingress operator ingresscontroller route ingress haproxy openshift-router router-default openshift-ingress endpointpublishingstrategy hostnetwork loadbalancerservice nodeport private edge reencrypt re-encrypt passthrough sni insecureedgeterminationpolicy externalcertificate destinationcacertificate service-ca clienttls mtls admission hostalreadyclaimed namespaceownership wildcardpolicy alternatebackends canary balance leastconn sticky cookie ip_allowlist timeout tunnel hsts rate limit tuningoptions reloadinterval maxconnections threadcount haproxyversion haproxy 3.2 2.8 sharding routeselector namespaceselector 503 application is not available gateway api gatewayclass httproute envoy ossm">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:#33394a;
+  --ink-soft:#5c6376;
+  --paper:#fbfaf7;
+  --card:#ffffff;
+  --line:#e9e6df;
+  --code-bg:#31364a;
+  --code-ink:#e8eaf2;
+  --mint:#d9f2e4;      --mint-deep:#2f8f6b;
+  --sky:#dcebf9;       --sky-deep:#2d6fa8;
+  --lav:#e7e2f7;       --lav-deep:#6b5bb5;
+  --peach:#fbe6d7;     --peach-deep:#c2703d;
+  --butter:#faf0cf;    --butter-deep:#a5842a;
+  --rose:#f9e0e6;      --rose-deep:#b34f6d;
+  --aqua:#d7eff0;      --aqua-deep:#2b8288;
+  --r-lg:26px; --r-md:18px; --r-sm:12px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth;scroll-padding-top:90px}
+body{font-family:'Inter',sans-serif;background:var(--paper);color:var(--ink);line-height:1.65;font-size:16px}
+h1,h2,h3,h4{font-family:'Sora',sans-serif;line-height:1.2}
+
+/* ---------- Kopf ---------- */
+header{max-width:1060px;margin:0 auto;padding:56px 24px 8px}
+.kicker{display:inline-block;background:var(--lav);color:var(--lav-deep);font-weight:600;font-size:.8rem;letter-spacing:.08em;text-transform:uppercase;padding:6px 14px;border-radius:999px;margin-bottom:18px}
+header h1{font-size:clamp(1.9rem,4.5vw,3rem);font-weight:800;letter-spacing:-.02em}
+header h1 span{color:var(--mint-deep)}
+.lede{color:var(--ink-soft);max-width:640px;margin-top:14px;font-size:1.05rem}
+
+/* ---------- Route ---------- */
+.route{max-width:1060px;margin:34px auto 10px;padding:0 24px;display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.route a{display:flex;flex-direction:column;gap:8px;text-decoration:none;color:var(--ink);background:var(--card);border:1.5px solid var(--line);border-radius:var(--r-md);padding:16px 14px;transition:transform .15s ease,box-shadow .15s ease}
+.route a:hover,.route a:focus-visible{transform:translateY(-3px);box-shadow:0 8px 22px rgba(60,60,90,.10);outline:none}
+.route .dot{width:34px;height:34px;border-radius:12px;display:grid;place-items:center;font-family:'Sora';font-weight:700;font-size:.9rem}
+.route .t{font-weight:600;font-size:.86rem;line-height:1.3}
+.route .s{font-size:.74rem;color:var(--ink-soft)}
+.route a:nth-child(1) .dot{background:var(--aqua);color:var(--aqua-deep)}
+.route a:nth-child(2) .dot{background:var(--mint);color:var(--mint-deep)}
+.route a:nth-child(3) .dot{background:var(--sky);color:var(--sky-deep)}
+.route a:nth-child(4) .dot{background:var(--lav);color:var(--lav-deep)}
+.route a:nth-child(5) .dot{background:var(--peach);color:var(--peach-deep)}
+.route a:nth-child(6) .dot{background:var(--butter);color:var(--butter-deep)}
+.route a:nth-child(7) .dot{background:var(--rose);color:var(--rose-deep)}
+.route a:nth-child(8) .dot{background:var(--mint);color:var(--mint-deep)}
+.route a:nth-child(9) .dot{background:var(--sky);color:var(--sky-deep)}
+.route a:nth-child(10) .dot{background:var(--lav);color:var(--lav-deep)}
+.route a:nth-child(11) .dot{background:var(--peach);color:var(--peach-deep)}
+
+/* ---------- Sticky-Nav ---------- */
+nav{position:sticky;top:0;z-index:50;background:rgba(251,250,247,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);margin-top:26px}
+nav .wrap{max-width:1060px;margin:0 auto;padding:10px 24px;display:flex;gap:8px;overflow-x:auto}
+nav a{white-space:nowrap;text-decoration:none;font-size:.82rem;font-weight:600;color:var(--ink-soft);padding:7px 14px;border-radius:999px;border:1px solid transparent}
+nav a:hover{background:var(--card);border-color:var(--line);color:var(--ink)}
+
+/* ---------- Sektionen ---------- */
+main{max-width:1060px;margin:0 auto;padding:20px 24px 90px}
+section{margin-top:64px}
+.sec-head{display:flex;align-items:center;gap:16px;margin-bottom:8px}
+.badge{width:52px;height:52px;border-radius:16px;display:grid;place-items:center;font-family:'Sora';font-weight:800;font-size:1.25rem;flex-shrink:0}
+section h2{font-size:clamp(1.4rem,3vw,1.9rem);font-weight:700}
+.sec-sub{color:var(--ink-soft);margin-bottom:22px;max-width:720px}
+.aqua .badge{background:var(--aqua);color:var(--aqua-deep)}
+.mint .badge{background:var(--mint);color:var(--mint-deep)}
+.sky .badge{background:var(--sky);color:var(--sky-deep)}
+.lav .badge{background:var(--lav);color:var(--lav-deep)}
+.peach .badge{background:var(--peach);color:var(--peach-deep)}
+.butter .badge{background:var(--butter);color:var(--butter-deep)}
+.rose .badge{background:var(--rose);color:var(--rose-deep)}
+
+/* ---------- Karten & Schritte ---------- */
+.card{background:var(--card);border:1.5px solid var(--line);border-radius:var(--r-lg);padding:26px 28px;margin-bottom:20px}
+.card h3{font-size:1.08rem;margin-bottom:14px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+ol.steps{list-style:none;counter-reset:s;display:flex;flex-direction:column;gap:14px}
+ol.steps li{counter-increment:s;display:grid;grid-template-columns:34px 1fr;gap:14px;align-items:start}
+ol.steps li::before{content:counter(s);width:30px;height:30px;border-radius:10px;display:grid;place-items:center;font-family:'Sora';font-weight:700;font-size:.85rem;margin-top:2px}
+.aqua ol.steps li::before{background:var(--aqua);color:var(--aqua-deep)}
+.mint ol.steps li::before{background:var(--mint);color:var(--mint-deep)}
+.sky ol.steps li::before{background:var(--sky);color:var(--sky-deep)}
+.lav ol.steps li::before{background:var(--lav);color:var(--lav-deep)}
+.peach ol.steps li::before{background:var(--peach);color:var(--peach-deep)}
+.butter ol.steps li::before{background:var(--butter);color:var(--butter-deep)}
+.rose ol.steps li::before{background:var(--rose);color:var(--rose-deep)}
+.steps b{font-weight:600}
+.steps small{display:block;color:var(--ink-soft);font-size:.86rem;margin-top:2px}
+
+ul.clean{list-style:none;display:flex;flex-direction:column;gap:10px}
+ul.clean li{padding-left:24px;position:relative}
+ul.clean li::before{content:"";position:absolute;left:4px;top:.62em;width:9px;height:9px;border-radius:3px;background:var(--line)}
+.aqua ul.clean li::before{background:var(--aqua-deep)}
+.mint ul.clean li::before{background:var(--mint-deep)}
+.sky ul.clean li::before{background:var(--sky-deep)}
+.lav ul.clean li::before{background:var(--lav-deep)}
+.peach ul.clean li::before{background:var(--peach-deep)}
+.butter ul.clean li::before{background:var(--butter-deep)}
+.rose ul.clean li::before{background:var(--rose-deep)}
+
+/* ---------- Code ---------- */
+pre{background:var(--code-bg);color:var(--code-ink);border-radius:var(--r-sm);padding:16px 18px;overflow-x:auto;font-family:'JetBrains Mono',monospace;font-size:.82rem;line-height:1.6;margin:10px 0}
+code{font-family:'JetBrains Mono',monospace;font-size:.85em;background:#efede7;border-radius:6px;padding:2px 6px}
+pre code{background:none;padding:0;font-size:1em}
+pre .c{color:#9aa3c0}
+
+/* ---------- Hinweisboxen ---------- */
+.note,.warn,.mnemo{border-radius:var(--r-md);padding:14px 18px;margin:14px 0;font-size:.92rem}
+.note{background:var(--sky)}
+.warn{background:var(--rose)}
+.mnemo{background:var(--butter)}
+.note b,.warn b,.mnemo b{font-weight:700}
+.mnemo::before{content:"🧠 Merkbild · ";font-weight:700}
+.warn::before{content:"⚠️ ";font-weight:700}
+
+/* ---------- Tabellen ---------- */
+table{width:100%;border-collapse:separate;border-spacing:0;font-size:.88rem;margin:10px 0}
+th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-family:'Sora';font-size:.78rem;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-soft)}
+tr:last-child td{border-bottom:none}
+thead th:first-child{border-top-left-radius:var(--r-sm)}
+thead th:last-child{border-top-right-radius:var(--r-sm)}
+thead{background:var(--paper)}
+.scroll-x{overflow-x:auto}
+.scroll-x table{min-width:640px}
+
+
+/* ---------- Details ---------- */
+details{border:1.5px solid var(--line);border-radius:var(--r-md);margin:12px 0;background:var(--card)}
+details summary{cursor:pointer;padding:14px 18px;font-weight:600;font-size:.94rem;list-style:none;display:flex;align-items:center;gap:10px}
+details summary::before{content:"+";font-family:'Sora';font-weight:700;width:24px;height:24px;border-radius:8px;background:var(--paper);display:grid;place-items:center;flex-shrink:0}
+details[open] summary::before{content:"–"}
+details .inner{padding:0 18px 18px}
+summary::-webkit-details-marker{display:none}
+
+footer{max-width:1060px;margin:0 auto;padding:30px 24px 60px;color:var(--ink-soft);font-size:.82rem;border-top:1px solid var(--line)}
+footer a{color:var(--ink-soft)}
+
+@media(max-width:820px){
+  .route{grid-template-columns:repeat(2,1fr)}
+  .grid2{grid-template-columns:1fr}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.route a{transition:none}}
+</style>
+</head>
+<body>
+
+<header>
+  <span class="kicker">OpenShift 4.20–4.22 · 5.0 · Ingress · HAProxy</span>
+  <h1>OpenShift Router:<br>Ingress Controller, Routes und <span>HAProxy</span></h1>
+  <p class="lede">Der OpenShift Router ist der Eingang für HTTP(S)- und TLS-Verkehr von außen in den Cluster. Er wertet <code>Route</code>- und <code>Ingress</code>-Objekte aus und leitet Anfragen an die passenden Pods weiter. Technisch ist er ein HAProxy, den ein Go-Prozess steuert. Verwaltet wird er vom Ingress Operator.</p>
+</header>
+
+<div class="route">
+  <a href="#ueberblick"><span class="dot">0</span><span class="t">Kurzüberblick</span><span class="s">Begriffe und Orte</span></a>
+  <a href="#architektur"><span class="dot">1</span><span class="t">Architektur</span><span class="s">Operator, Go, HAProxy</span></a>
+  <a href="#anfrage"><span class="dot">2</span><span class="t">Weg einer Anfrage</span><span class="s">DNS bis Pod</span></a>
+  <a href="#routes"><span class="dot">3</span><span class="t">Routes</span><span class="s">Pfade, Backends, Ingress</span></a>
+  <a href="#tls"><span class="dot">4</span><span class="t">TLS-Terminierung</span><span class="s">Edge, Re-encrypt, Passthrough</span></a>
+  <a href="#admission"><span class="dot">5</span><span class="t">Route Admission</span><span class="s">Wem gehört der Host?</span></a>
+  <a href="#lastverteilung"><span class="dot">6</span><span class="t">Lastverteilung</span><span class="s">Sessions, Annotationen</span></a>
+  <a href="#ingresscontroller"><span class="dot">7</span><span class="t">IngressController</span><span class="s">Tuning, HAProxy, Sharding</span></a>
+  <a href="#betrieb"><span class="dot">8</span><span class="t">Betrieb</span><span class="s">Befehle, Fehlerbilder</span></a>
+  <a href="#gateway"><span class="dot">9</span><span class="t">Gateway API</span><span class="s">Abgrenzung</span></a>
+  <a href="#checkliste"><span class="dot">10</span><span class="t">Checkliste</span><span class="s">Vor dem Go-Live</span></a>
+</div>
+
+<nav><div class="wrap">
+  <a href="#ueberblick">0 · Überblick</a>
+  <a href="#architektur">1 · Architektur</a>
+  <a href="#anfrage">2 · Anfrage</a>
+  <a href="#routes">3 · Routes</a>
+  <a href="#tls">4 · TLS</a>
+  <a href="#admission">5 · Admission</a>
+  <a href="#lastverteilung">6 · Lastverteilung</a>
+  <a href="#ingresscontroller">7 · IngressController</a>
+  <a href="#betrieb">8 · Betrieb</a>
+  <a href="#gateway">9 · Gateway API</a>
+  <a href="#checkliste">10 · Checkliste</a>
+</div></nav>
+
+<main>
+
+<!-- ================= 0 ÜBERBLICK ================= -->
+<section id="ueberblick" class="aqua">
+  <div class="sec-head"><div class="badge">0</div><h2>Kurzüberblick</h2></div>
+  <p class="sec-sub">Sieben Begriffe, zwei Namespaces. Jeder neue Cluster hat genau einen IngressController namens <code>default</code>. Er bedient die Wildcard-Domain <code>*.apps.&lt;cluster&gt;.&lt;basedomain&gt;</code>.</p>
+
+  <div class="card">
+    <div class="scroll-x">
+      <table>
+        <thead><tr><th>Begriff</th><th>Was es ist</th><th>Wo es liegt</th></tr></thead>
+        <tbody>
+          <tr><td><b>Ingress Operator</b></td><td>Cluster-Operator, verwaltet alle Ingress Controller</td><td><code>openshift-ingress-operator</code></td></tr>
+          <tr><td><b>IngressController</b> (CR)</td><td>Gewünschter Zustand eines Routers (Domain, Replicas, Publishing, Tuning)</td><td><code>openshift-ingress-operator</code></td></tr>
+          <tr><td><b>Router-Deployment</b></td><td>Die laufenden Router-Pods, z. B. <code>router-default</code></td><td><code>openshift-ingress</code></td></tr>
+          <tr><td><b>openshift-router</b></td><td>Go-Prozess im Pod: beobachtet die API, erzeugt die HAProxy-Konfiguration, löst Reloads aus</td><td>Router-Pod</td></tr>
+          <tr><td><b>HAProxy</b></td><td>Die Datenebene, durch die der Verkehr tatsächlich fließt</td><td>Router-Pod</td></tr>
+          <tr><td><b>Route</b></td><td>OpenShift-Objekt: Hostname/Pfad → Service, inkl. TLS-Modus</td><td>Applikations-Namespace</td></tr>
+          <tr><td><b>Ingress</b></td><td>Kubernetes-Standardobjekt, wird automatisch in Routes übersetzt</td><td>Applikations-Namespace</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="mnemo"><b>Der Router ist die Hotelrezeption.</b> Der Gast nennt den Namen (Host/SNI), die Rezeption schaut ins Gästebuch (Routes) und schickt ihn direkt aufs Zimmer (Pod) – am Flur (Service-ClusterIP) vorbei.</div>
+</section>
+
+<!-- ================= 1 ARCHITEKTUR ================= -->
+<section id="architektur" class="mint">
+  <div class="sec-head"><div class="badge">1</div><h2>Architektur</h2></div>
+  <p class="sec-sub">Drei Rollen: Der Operator baut den Router, der Go-Prozess schreibt die Konfiguration, HAProxy leitet weiter.</p>
+
+  <div class="card">
+    <svg viewBox="0 0 860 390" width="100%" style="max-width:840px;display:block;margin:6px auto" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Architektur: Im Namespace openshift-ingress-operator reconciled der Ingress Operator den IngressController default und erzeugt im Namespace openshift-ingress das Deployment router-default und den Service router-default (LoadBalancer, NodePort oder keiner). Im Router-Pod beobachtet der Go-Prozess openshift-router über den kube-apiserver Routes, Ingresses, EndpointSlices und Secrets, rendert die Datei haproxy.config und lädt HAProxy neu. HAProxy schickt den Verkehr direkt an die Pod-IPs." font-family="Inter, sans-serif">
+      <defs>
+        <marker id="ar-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--mint-deep)"/></marker>
+        <marker id="ar-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--ink-soft)"/></marker>
+      </defs>
+
+      <!-- Operator-Namespace -->
+      <rect x="20" y="20" width="250" height="160" rx="14" fill="var(--paper)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="36" y="42" font-family="JetBrains Mono, monospace" font-size="10" fill="var(--ink-soft)">openshift-ingress-operator</text>
+      <rect x="40" y="56" width="210" height="44" rx="10" fill="var(--card)" stroke="var(--mint-deep)" stroke-width="1.4"/>
+      <text x="145" y="76" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--ink)">IngressController</text>
+      <text x="145" y="92" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="var(--ink-soft)">default</text>
+      <rect x="40" y="124" width="210" height="40" rx="10" fill="var(--mint)" stroke="var(--mint-deep)" stroke-width="1.6"/>
+      <text x="145" y="149" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--mint-deep)">Ingress Operator</text>
+      <path d="M145 100 V120" fill="none" stroke="var(--mint-deep)" stroke-width="1.5" marker-end="url(#ar-a)"/>
+      <text x="153" y="114" font-size="9.5" fill="var(--mint-deep)">reconcile</text>
+
+      <!-- API und Objekte -->
+      <rect x="40" y="226" width="210" height="40" rx="20" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="145" y="251" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--ink)">kube-apiserver</text>
+      <rect x="40" y="306" width="210" height="56" rx="10" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="145" y="329" text-anchor="middle" font-size="11" fill="var(--ink)">Routes, Ingresses,</text>
+      <text x="145" y="346" text-anchor="middle" font-size="11" fill="var(--ink)">EndpointSlices, Secrets</text>
+      <path d="M145 306 V270" fill="none" stroke="var(--ink-soft)" stroke-width="1.5" marker-end="url(#ar-b)"/>
+
+      <!-- Ingress-Namespace -->
+      <rect x="300" y="20" width="540" height="342" rx="14" fill="var(--paper)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="316" y="42" font-family="JetBrains Mono, monospace" font-size="10" fill="var(--ink-soft)">openshift-ingress</text>
+      <rect x="320" y="56" width="230" height="44" rx="10" fill="var(--card)" stroke="var(--mint-deep)" stroke-width="1.4"/>
+      <text x="435" y="76" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--ink)">Deployment</text>
+      <text x="435" y="92" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="var(--ink-soft)">router-default</text>
+      <rect x="570" y="56" width="250" height="44" rx="10" fill="var(--card)" stroke="var(--mint-deep)" stroke-width="1.4"/>
+      <text x="695" y="76" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--ink)">Service router-default</text>
+      <text x="695" y="92" text-anchor="middle" font-size="10" fill="var(--ink-soft)">LoadBalancer / NodePort / keiner</text>
+
+      <path d="M250 136 C285 136, 290 78, 316 78" fill="none" stroke="var(--mint-deep)" stroke-width="1.6" marker-end="url(#ar-a)"/>
+      <text x="256" y="162" font-size="9.5" fill="var(--mint-deep)">erzeugt</text>
+
+      <!-- Router-Pod -->
+      <rect x="320" y="124" width="500" height="148" rx="12" fill="var(--card)" stroke="var(--mint-deep)" stroke-width="1.4" stroke-dasharray="6 4"/>
+      <text x="336" y="146" font-family="Sora,sans-serif" font-weight="700" font-size="11" fill="var(--mint-deep)">Router-Pod (n Replicas)</text>
+      <path d="M435 100 V120" fill="none" stroke="var(--mint-deep)" stroke-width="1.5" marker-end="url(#ar-a)"/>
+
+      <rect x="340" y="166" width="160" height="58" rx="10" fill="var(--sky)" stroke="var(--sky-deep)" stroke-width="1.4"/>
+      <text x="420" y="190" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11" fill="var(--sky-deep)">openshift-router (Go)</text>
+      <text x="420" y="208" text-anchor="middle" font-size="10" fill="var(--sky-deep)">Watch + Template</text>
+      <rect x="530" y="166" width="130" height="58" rx="10" fill="var(--butter)" stroke="var(--butter-deep)" stroke-width="1.4"/>
+      <text x="595" y="200" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="var(--butter-deep)">haproxy.config</text>
+      <rect x="690" y="166" width="110" height="58" rx="10" fill="var(--peach)" stroke="var(--peach-deep)" stroke-width="1.4"/>
+      <text x="745" y="200" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--peach-deep)">HAProxy</text>
+      <path d="M500 195 H526" fill="none" stroke="var(--ink-soft)" stroke-width="1.5" marker-end="url(#ar-b)"/>
+      <text x="513" y="244" text-anchor="middle" font-size="9.5" fill="var(--ink-soft)">rendert</text>
+      <path d="M660 195 H686" fill="none" stroke="var(--ink-soft)" stroke-width="1.5" marker-end="url(#ar-b)"/>
+      <text x="673" y="244" text-anchor="middle" font-size="9.5" fill="var(--ink-soft)">reload</text>
+
+      <path d="M250 246 C300 246, 300 210, 336 205" fill="none" stroke="var(--sky-deep)" stroke-width="1.6" marker-end="url(#ar-a)"/>
+      <text x="256" y="276" font-size="9.5" fill="var(--sky-deep)">watch</text>
+
+      <!-- Datenpfad -->
+      <text x="570" y="300" text-anchor="middle" font-size="11" font-weight="600" fill="var(--peach-deep)">HAProxy → direkt an Pod-IP:targetPort</text>
+      <text x="570" y="318" text-anchor="middle" font-size="10.5" fill="var(--ink-soft)">Die ClusterIP des Service liegt nicht im Datenpfad.</text>
+      <path d="M745 224 V280" fill="none" stroke="var(--peach-deep)" stroke-width="1.5" marker-end="url(#ar-b)"/>
+    </svg>
+  </div>
+
+  <div class="card">
+    <h3>So läuft es ab</h3>
+    <ol class="steps">
+      <li><div><b>Operator baut</b><small>Der Ingress Operator liest jeden <code>IngressController</code> und erzeugt dazu Deployment, Services, Zertifikate und bei Bedarf DNS-Einträge.</small></div></li>
+      <li><div><b>Go-Prozess beobachtet</b><small>Im Router-Pod beobachtet <code>openshift-router</code> Routes, Ingresses, EndpointSlices und TLS-Secrets.</small></div></li>
+      <li><div><b>Konfiguration rendern, HAProxy neu laden</b><small>Bei jeder Änderung rendert er aus einem Go-Template <code>/var/lib/haproxy/conf/haproxy.config</code> und lädt HAProxy neu. Die Reloads werden gebündelt, standardmäßig höchstens alle <b>5 s</b> (<code>tuningOptions.reloadInterval</code>).</small></div></li>
+      <li><div><b>HAProxy leitet weiter</b><small>Der Verkehr geht <b>direkt an die Pod-Endpoints</b>. Der Service dient nur zum Finden der Endpoints.</small></div></li>
+    </ol>
+  </div>
+
+  <div class="note"><b>Gilt für den Standardbetrieb (Fork-and-Reload).</b> OpenShift 4.22 beschreibt zusätzlich den optionalen Dynamic Configuration Manager (DCM): Er übernimmt unterstützte Endpoint-Änderungen ohne Reload; Route-, Zertifikats-, Annotations- und globale Änderungen brauchen weiterhin einen Reload. DCM ist standardmäßig aus, experimentell und nicht für Produktion vorgesehen.</div>
+
+  <div class="mnemo"><b>Bauherr, Schreiber, Türsteher.</b> Der Operator baut den Router, der Go-Prozess schreibt die Konfiguration, HAProxy leitet weiter.</div>
+</section>
+
+<!-- ================= 2 ANFRAGE ================= -->
+<section id="anfrage" class="sky">
+  <div class="sec-head"><div class="badge">2</div><h2>Der Weg einer Anfrage</h2></div>
+  <p class="sec-sub">Vom DNS-Lookup bis zum Pod – und wie die Router-Pods überhaupt erreichbar werden.</p>
+
+  <div class="card">
+    <svg viewBox="0 0 860 440" width="100%" style="max-width:840px;display:block;margin:6px auto" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Sequenz: Der Client fragt DNS nach shop.apps.ocp.example.com und erhält über den Wildcard-Eintrag *.apps die IP des Load Balancers. Der Client baut TCP 443 zum Load Balancer auf, der weiter an einen Node mit Router-Pod verbindet. HAProxy wertet SNI und Host-Header aus, findet die passende Route und behandelt TLS je nach Route-Typ. Dann verbindet er direkt zur Pod-IP und zum targetPort. Die Antwort geht über den Router zurück an den Client." font-family="Inter, sans-serif">
+      <defs>
+        <marker id="rq-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--sky-deep)"/></marker>
+        <marker id="rq-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--ink-soft)"/></marker>
+        <marker id="rq-c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--peach-deep)"/></marker>
+      </defs>
+
+      <rect x="25" y="16" width="110" height="44" rx="12" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="80" y="43" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="12" fill="var(--ink)">Client</text>
+      <rect x="195" y="16" width="110" height="44" rx="12" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="250" y="43" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="12" fill="var(--ink)">DNS</text>
+      <rect x="350" y="16" width="140" height="44" rx="12" fill="var(--sky)" stroke="var(--sky-deep)" stroke-width="1.6"/>
+      <text x="420" y="35" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--sky-deep)">Externer LB</text>
+      <text x="420" y="51" text-anchor="middle" font-size="10" fill="var(--sky-deep)">oder VIP</text>
+      <rect x="530" y="16" width="140" height="44" rx="12" fill="var(--peach)" stroke="var(--peach-deep)" stroke-width="1.6"/>
+      <text x="600" y="35" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--peach-deep)">Router-Pod</text>
+      <text x="600" y="51" text-anchor="middle" font-size="10" fill="var(--peach-deep)">HAProxy</text>
+      <rect x="720" y="16" width="120" height="44" rx="12" fill="var(--mint)" stroke="var(--mint-deep)" stroke-width="1.6"/>
+      <text x="780" y="43" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="12" fill="var(--mint-deep)">App-Pod</text>
+
+      <path d="M80 60 V425" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="4 4"/>
+      <path d="M250 60 V425" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="4 4"/>
+      <path d="M420 60 V425" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="4 4"/>
+      <path d="M600 60 V425" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="4 4"/>
+      <path d="M780 60 V425" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="4 4"/>
+
+      <text x="165" y="88" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" fill="var(--sky-deep)">1 · shop.apps.ocp…?</text>
+      <path d="M82 96 H246" fill="none" stroke="var(--sky-deep)" stroke-width="1.6" marker-end="url(#rq-a)"/>
+      <text x="165" y="124" text-anchor="middle" font-size="10" fill="var(--ink-soft)">2 · *.apps → LB-IP</text>
+      <path d="M248 132 H84" fill="none" stroke="var(--ink-soft)" stroke-width="1.4" stroke-dasharray="6 4" marker-end="url(#rq-b)"/>
+      <rect x="210" y="150" width="80" height="16" fill="var(--card)"/>
+      <text x="250" y="162" text-anchor="middle" font-size="10" fill="var(--sky-deep)">3 · TCP 443</text>
+      <path d="M82 172 H416" fill="none" stroke="var(--sky-deep)" stroke-width="1.6" marker-end="url(#rq-a)"/>
+      <text x="510" y="198" text-anchor="middle" font-size="10" fill="var(--sky-deep)">4 · TCP 443</text>
+      <text x="510" y="211" text-anchor="middle" font-size="9.5" fill="var(--sky-deep)">Node mit Router-Pod</text>
+      <path d="M422 220 H596" fill="none" stroke="var(--sky-deep)" stroke-width="1.6" marker-end="url(#rq-a)"/>
+
+      <rect x="500" y="238" width="200" height="66" rx="10" fill="var(--butter)" stroke="var(--butter-deep)" stroke-width="1.4"/>
+      <text x="600" y="258" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--butter-deep)">SNI / Host-Header auswerten</text>
+      <text x="600" y="274" text-anchor="middle" font-size="10.5" fill="var(--butter-deep)">→ passende Route finden</text>
+      <text x="600" y="290" text-anchor="middle" font-size="10.5" fill="var(--butter-deep)">→ TLS je nach Route-Typ</text>
+
+      <text x="690" y="324" text-anchor="middle" font-size="10" fill="var(--peach-deep)">5 · Pod-IP:targetPort</text>
+      <path d="M602 332 H776" fill="none" stroke="var(--peach-deep)" stroke-width="1.8" marker-end="url(#rq-c)"/>
+      <text x="690" y="358" text-anchor="middle" font-size="10" fill="var(--ink-soft)">Antwort</text>
+      <path d="M778 366 H604" fill="none" stroke="var(--ink-soft)" stroke-width="1.4" stroke-dasharray="6 4" marker-end="url(#rq-b)"/>
+      <rect x="300" y="386" width="80" height="16" fill="var(--card)"/>
+      <text x="340" y="398" text-anchor="middle" font-size="10" fill="var(--ink-soft)">Antwort</text>
+      <path d="M598 408 H84" fill="none" stroke="var(--ink-soft)" stroke-width="1.4" stroke-dasharray="6 4" marker-end="url(#rq-b)"/>
+    </svg>
+  </div>
+
+  <div class="card">
+    <h3>So entscheidet HAProxy</h3>
+    <ul class="clean">
+      <li><b>HTTP (Port 80):</b> anhand des <code>Host</code>-Headers und des Pfads.</li>
+      <li><b>HTTPS (Port 443):</b> zuerst über <b>SNI</b> aus dem TLS-Handshake. Bei Edge und Re-encrypt terminiert HAProxy TLS und wertet danach Host und Pfad aus. Bei Passthrough reicht er die Verbindung anhand von SNI unverändert durch.</li>
+      <li><b>Keine passende Route oder keine bereiten Endpoints:</b> Bei HTTP und am Router terminiertem HTTPS (Edge, Re-encrypt) antwortet der Router typischerweise mit der Fehlerseite <b>503 „Application is not available“</b>. Bei Passthrough sieht er kein HTTP und kann keine Fehlerseite in die Verbindung schreiben; dort zeigen sich eher Verbindungs- oder TLS-Fehler.</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h3>Wie die Router-Pods erreichbar werden: <code>endpointPublishingStrategy</code></h3>
+    <div class="scroll-x">
+      <table>
+        <thead><tr><th>Strategie</th><th>Typischer Einsatz</th><th>Verhalten</th></tr></thead>
+        <tbody>
+          <tr><td><code>LoadBalancerService</code></td><td>AWS, Azure, Google Cloud</td><td>Ein Service vom Typ <code>LoadBalancer</code> wird erzeugt. Auf unterstützten Plattformen legt der Operator den Wildcard-DNS-Eintrag an.</td></tr>
+          <tr><td><code>HostNetwork</code></td><td>Bare Metal, vSphere UPI, On-Prem</td><td>Router-Pods binden 80/443 direkt am Node. Ein externer LB (HAProxy+keepalived, F5 …) oder die VIP der On-Prem-IPI zeigt auf diese Nodes.</td></tr>
+          <tr><td><code>NodePortService</code></td><td>Sonderfälle, eigener LB</td><td>Router per NodePort erreichbar, der LB zeigt auf die NodePorts.</td></tr>
+          <tr><td><code>Private</code></td><td>Zusätzliche, rein interne Router</td><td>Keine Veröffentlichung, Zugriff nur cluster-intern oder über eigene Konstrukte.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Auf Nicht-Cloud-Plattformen ergibt sich der Default aus der Plattform-Konfiguration (<code>infrastructure.config.openshift.io/cluster</code>).</p>
+    <div class="note"><b>Health Check für den externen LB bei <code>HostNetwork</code>:</b> <code>HTTP GET http://&lt;router-node&gt;:1936/healthz/ready</code>. <code>1936</code> ist der Default des konfigurierbaren <code>statsPort</code>; bei abweichender Konfiguration den Check anpassen.</div>
+  </div>
+</section>
+
+<!-- ================= 3 ROUTES ================= -->
+<section id="routes" class="lav">
+  <div class="sec-head"><div class="badge">3</div><h2>Routes</h2></div>
+  <p class="sec-sub">Hostname und Pfad auf einen Service abbilden, Verkehr auf mehrere Backends verteilen, Ingress-Objekte übersetzen.</p>
+
+  <div class="card">
+    <h3>Minimalbeispiel</h3>
+<pre><code>apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: shop
+  namespace: webshop
+spec:
+  host: shop.apps.ocp.example.com   <span class="c"># optional, sonst generiert</span>
+  path: /                           <span class="c"># optional, Pfad-Routing</span>
+  to:
+    kind: Service
+    name: shop
+    weight: 100
+  port:
+    targetPort: http                <span class="c"># Name des Endpoint-Ports oder numerischer Backend-Port</span>
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
+  wildcardPolicy: None</code></pre>
+    <div class="note"><b><code>targetPort</code> zielt auf die Pods, nicht auf den Service-Port.</b> Ein String wird gegen die benannten Ports der Endpoints aufgelöst, eine Zahl ist der Port im Pod. Bei einem Service mit <code>name: http</code>, <code>port: 80</code>, <code>targetPort: 8080</code> passt also <code>http</code> oder <code>8080</code> – <code>80</code> nicht schon deshalb, weil der Service ihn anbietet.</div>
+    <p>Schnell erzeugt:</p>
+<pre><code>oc expose service shop                       <span class="c"># HTTP-Route</span>
+oc create route edge shop --service=shop     <span class="c"># Edge-TLS</span>
+oc get route shop -o jsonpath='{.status.ingress[*].conditions}'</code></pre>
+    <p>Ohne <code>spec.host</code> wird der Hostname nach dem Schema <code>&lt;route&gt;-&lt;namespace&gt;.&lt;ingress-domain&gt;</code> erzeugt, z. B. <code>shop-webshop.apps.ocp.example.com</code>.</p>
+  </div>
+
+  <div class="card">
+    <h3>Pfadbasiertes Routing</h3>
+    <p>Mehrere Routes können sich einen Hostnamen teilen und nach Pfad unterscheiden. Es gewinnt der <b>spezifischste Pfad</b>.</p>
+    <svg viewBox="0 0 860 220" width="100%" style="max-width:840px;display:block;margin:12px auto 6px" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Pfadbasiertes Routing: Anfragen an shop.apps.ocp.example.com gehen an den Router. /api/* geht an die Route shop-api und den Service api, /static/* an die Route shop-static und den Service static, alles andere unter / an die Route shop und den Service frontend." font-family="Inter, sans-serif">
+      <defs>
+        <marker id="pf-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--lav-deep)"/></marker>
+      </defs>
+      <rect x="20" y="86" width="220" height="48" rx="12" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="130" y="115" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="var(--ink)">shop.apps.ocp.example.com</text>
+      <path d="M240 110 H286" fill="none" stroke="var(--lav-deep)" stroke-width="1.6" marker-end="url(#pf-a)"/>
+      <polygon points="300,110 318,82 362,82 380,110 362,138 318,138" fill="var(--lav)" stroke="var(--lav-deep)" stroke-width="1.6"/>
+      <text x="340" y="115" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--lav-deep)">Router</text>
+
+      <path d="M380 104 C440 104, 450 42, 520 42" fill="none" stroke="var(--lav-deep)" stroke-width="1.6" marker-end="url(#pf-a)"/>
+      <text x="430" y="52" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="500" fill="var(--lav-deep)">/api/*</text>
+      <path d="M380 110 H520" fill="none" stroke="var(--lav-deep)" stroke-width="1.6" marker-end="url(#pf-a)"/>
+      <text x="420" y="102" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="500" fill="var(--lav-deep)">/static/*</text>
+      <path d="M380 116 C440 116, 450 178, 520 178" fill="none" stroke="var(--lav-deep)" stroke-width="1.6" marker-end="url(#pf-a)"/>
+      <text x="430" y="172" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="500" fill="var(--lav-deep)">/ (Rest)</text>
+
+      <rect x="526" y="20" width="314" height="44" rx="10" fill="var(--card)" stroke="var(--lav-deep)" stroke-width="1.4"/>
+      <text x="544" y="47" font-size="11" fill="var(--ink)">Route <tspan font-weight="700">shop-api</tspan> → svc api</text>
+      <rect x="526" y="88" width="314" height="44" rx="10" fill="var(--card)" stroke="var(--lav-deep)" stroke-width="1.4"/>
+      <text x="544" y="115" font-size="11" fill="var(--ink)">Route <tspan font-weight="700">shop-static</tspan> → svc static</text>
+      <rect x="526" y="156" width="314" height="44" rx="10" fill="var(--card)" stroke="var(--lav-deep)" stroke-width="1.4"/>
+      <text x="544" y="183" font-size="11" fill="var(--ink)">Route <tspan font-weight="700">shop</tspan> → svc frontend</text>
+    </svg>
+    <div class="note"><b>Passthrough kennt kein Pfad-Routing,</b> weil der Router den verschlüsselten Inhalt nicht lesen kann.</div>
+  </div>
+
+  <div class="card">
+    <h3>Mehrere Backends (A/B, Canary)</h3>
+    <p>Eine Route kann über <code>alternateBackends</code> den Verkehr gewichtet auf bis zu vier Services verteilen (<code>to</code> plus drei alternative Backends):</p>
+<pre><code>spec:
+  to:
+    kind: Service
+    name: shop-v1
+    weight: 90
+  alternateBackends:
+  - kind: Service
+    name: shop-v2
+    weight: 10</code></pre>
+    <p>Das Gewicht <code>0</code> nimmt ein Backend aus der regulären Verteilung <b>neuer</b> Anfragen, ohne es aus der Route zu entfernen. Bestehende Verbindungen können weiterlaufen – wichtig beim Canary-Rollback und beim Leeren eines Backends.</p>
+  </div>
+
+  <div class="card">
+    <h3>Ingress → Route</h3>
+    <p>Wer ein Kubernetes-<code>Ingress</code> anlegt, bekommt automatisch passende Routes. OpenShift erzeugt und verwaltet sie selbst, manuelle Änderungen an diesen Routes werden überschrieben. Da Ingress kein Feld für den TLS-Modus hat, wird er per Annotation gesetzt:</p>
+<pre><code>metadata:
+  annotations:
+    route.openshift.io/termination: "reencrypt"   <span class="c"># edge | passthrough | reencrypt</span></code></pre>
+    <div class="warn"><b>Stiller Fallback:</b> Ohne Annotation oder bei einem ungültigen Wert gilt <code>edge</code>. Ungültige Werte werden ohne Meldung ignoriert.</div>
+  </div>
+</section>
+
+<!-- ================= 4 TLS ================= -->
+<section id="tls" class="peach">
+  <div class="sec-head"><div class="badge">4</div><h2>TLS-Terminierung</h2></div>
+  <p class="sec-sub">Wo TLS endet, entscheidet, was der Router sehen und tun kann.</p>
+
+  <div class="card">
+    <svg viewBox="0 0 860 280" width="100%" style="max-width:840px;display:block;margin:6px auto" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Drei TLS-Modi. Edge: Client zum Router TLS, Router zum Pod HTTP. Re-encrypt: Client zum Router TLS mit Router-Zertifikat, Router zum Pod neues TLS mit Pod-Zertifikat. Passthrough: TLS unberührt vom Client bis zum Pod, der Router routet nur per SNI." font-family="Inter, sans-serif">
+      <defs>
+        <marker id="tl-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--mint-deep)"/></marker>
+        <marker id="tl-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--peach-deep)"/></marker>
+      </defs>
+
+      <!-- Edge -->
+      <text x="20" y="54" font-family="Sora,sans-serif" font-weight="700" font-size="12.5" fill="var(--ink)">Edge</text>
+      <rect x="140" y="30" width="110" height="40" rx="10" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="195" y="55" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--ink)">Client</text>
+      <rect x="440" y="30" width="110" height="40" rx="10" fill="var(--peach)" stroke="var(--peach-deep)" stroke-width="1.5"/>
+      <text x="495" y="55" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--peach-deep)">Router</text>
+      <rect x="730" y="30" width="110" height="40" rx="10" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="785" y="55" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--ink)">Pod</text>
+      <path d="M250 50 H436" fill="none" stroke="var(--mint-deep)" stroke-width="3" marker-end="url(#tl-a)"/>
+      <text x="343" y="42" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--mint-deep)">TLS</text>
+      <path d="M550 50 H726" fill="none" stroke="var(--peach-deep)" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#tl-b)"/>
+      <text x="640" y="42" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--peach-deep)">HTTP</text>
+
+      <!-- Re-encrypt -->
+      <text x="20" y="144" font-family="Sora,sans-serif" font-weight="700" font-size="12.5" fill="var(--ink)">Re-encrypt</text>
+      <rect x="140" y="120" width="110" height="40" rx="10" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="195" y="145" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--ink)">Client</text>
+      <rect x="440" y="120" width="110" height="40" rx="10" fill="var(--peach)" stroke="var(--peach-deep)" stroke-width="1.5"/>
+      <text x="495" y="145" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--peach-deep)">Router</text>
+      <rect x="730" y="120" width="110" height="40" rx="10" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="785" y="145" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--ink)">Pod</text>
+      <path d="M250 140 H436" fill="none" stroke="var(--mint-deep)" stroke-width="3" marker-end="url(#tl-a)"/>
+      <text x="343" y="132" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--mint-deep)">TLS (Router-Zert.)</text>
+      <path d="M550 140 H726" fill="none" stroke="var(--mint-deep)" stroke-width="3" marker-end="url(#tl-a)"/>
+      <text x="640" y="132" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--mint-deep)">TLS neu (Pod-Zert.)</text>
+
+      <!-- Passthrough -->
+      <text x="20" y="234" font-family="Sora,sans-serif" font-weight="700" font-size="12.5" fill="var(--ink)">Passthrough</text>
+      <rect x="140" y="210" width="110" height="40" rx="10" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="195" y="235" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--ink)">Client</text>
+      <path d="M250 230 H726" fill="none" stroke="var(--mint-deep)" stroke-width="3" marker-end="url(#tl-a)"/>
+      <rect x="440" y="210" width="110" height="40" rx="10" fill="var(--card)" stroke="var(--peach-deep)" stroke-width="1.5" stroke-dasharray="5 4"/>
+      <text x="495" y="235" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--peach-deep)">Router</text>
+      <rect x="730" y="210" width="110" height="40" rx="10" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="785" y="235" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--ink)">Pod</text>
+      <rect x="270" y="212" width="150" height="16" fill="var(--card)"/>
+      <text x="345" y="224" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--mint-deep)">TLS unberührt</text>
+      <text x="495" y="272" text-anchor="middle" font-size="10.5" fill="var(--peach-deep)">Routing nur per SNI</text>
+    </svg>
+  </div>
+
+  <div class="card">
+    <div class="scroll-x">
+      <table>
+        <thead><tr><th>Typ</th><th>TLS endet am …</th><th>Router sieht HTTP?</th><th>Pfad-Routing</th><th>Cookies/Header-Aktionen</th><th>Typischer Einsatz</th></tr></thead>
+        <tbody>
+          <tr><td><b>HTTP</b> (ohne <code>tls</code>)</td><td>–</td><td>ja</td><td>ja</td><td>ja</td><td>intern, Tests</td></tr>
+          <tr><td><b>Edge</b></td><td>Router</td><td>ja</td><td>ja</td><td>ja</td><td>Standard für Web-Apps</td></tr>
+          <tr><td><b>Re-encrypt</b></td><td>Router, dann neues TLS zum Pod</td><td>ja</td><td>ja</td><td>ja</td><td>Verschlüsselung auf beiden Abschnitten, TLS endet aber am Router; L7-Funktionen bleiben</td></tr>
+          <tr><td><b>Passthrough</b></td><td>Pod</td><td>nein</td><td>nein</td><td>nein</td><td>mTLS/Client-Zertifikate, Protokolle mit eigenem TLS</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="mnemo"><b>Edge öffnet den Brief an der Pforte, Re-encrypt steckt ihn in einen neuen Umschlag, Passthrough liest nur die Adresse.</b></div>
+
+  <div class="card">
+    <h3>Wichtig</h3>
+    <ul class="clean">
+      <li><b>Client-Zertifikate (mTLS) zum Pod</b> gehen nur mit <b>Passthrough</b>, weil nur dann der Pod den Handshake selbst führt. Alternativ kann der Ingress Controller selbst Client-Zertifikate prüfen (<code>spec.clientTLS</code>).</li>
+      <li><b>Re-encrypt ist keine durchgehende TLS-Sitzung.</b> TLS endet am Router, zum Pod wird eine neue TLS-Verbindung aufgebaut. Der Router sieht den Klartext. TLS ohne Entschlüsselung am Router bietet nur Passthrough.</li>
+      <li><b>Re-encrypt-Vertrauen:</b> Der Router muss dem Pod-Zertifikat vertrauen. Ohne <code>destinationCACertificate</code> gilt die Service-CA. Mit Service-Serving-Certificates (<code>service.beta.openshift.io/serving-cert-secret-name</code>) funktioniert das deshalb ohne weitere Konfiguration.</li>
+      <li><b>Zertifikate an der Route:</b> inline (<code>tls.certificate</code>/<code>tls.key</code>) oder als Verweis auf ein Secret vom Typ <code>kubernetes.io/tls</code> über <code>tls.externalCertificate</code> (Edge und Re-encrypt). Mit dem Verweis greift z. B. cert-manager sauber.</li>
+      <li><b>Ohne Zertifikat an der Route</b> verwendet der Router das <b>Default-Zertifikat</b> des IngressControllers (Wildcard für <code>*.apps</code>).</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h3><code>externalCertificate</code>: Leserecht für den Router</h3>
+    <p>Das Secret muss im Namespace der Route liegen, und die Service-Account des Routers braucht Leserechte darauf. Sonst lehnt die API die Route mit <code>spec.tls.externalCertificate: Forbidden</code> ab.</p>
+<pre><code>oc -n webshop create role secret-reader \
+  --verb=get,list,watch --resource=secrets --resource-name=shop-tls
+oc -n webshop create rolebinding secret-reader-binding \
+  --role=secret-reader --serviceaccount=openshift-ingress:router
+
+oc -n webshop patch route shop --type=merge \
+  -p '{"spec":{"tls":{"externalCertificate":{"name":"shop-tls"}}}}'</code></pre>
+    <p>Hat die Route schon ein Inline-Zertifikat, ist die Kombination mit <code>externalCertificate</code> unzulässig. Bei der Migration die Inline-Felder im selben Patch entfernen:</p>
+<pre><code>oc -n webshop patch route shop --type=merge -p '{
+  "spec": {"tls": {
+    "certificate": null,
+    "key": null,
+    "externalCertificate": {"name": "shop-tls"}
+  }}
+}'</code></pre>
+  </div>
+
+  <div class="card">
+    <h3><code>insecureEdgeTerminationPolicy</code></h3>
+    <p>Legt fest, was mit Klartext-HTTP auf Port 80 bei Edge- und Re-encrypt-Routes passiert:</p>
+    <table>
+      <thead><tr><th>Wert</th><th>Wirkung</th></tr></thead>
+      <tbody>
+        <tr><td><code>None</code> / leer</td><td>Port 80 wird für diese Route nicht bedient</td></tr>
+        <tr><td><code>Allow</code></td><td>HTTP und HTTPS parallel</td></tr>
+        <tr><td><code>Redirect</code></td><td>HTTP → 302 auf HTTPS</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ================= 5 ADMISSION ================= -->
+<section id="admission" class="butter">
+  <div class="sec-head"><div class="badge">5</div><h2>Route Admission – wer darf welchen Hostnamen?</h2></div>
+  <p class="sec-sub">Nicht jede Route wird automatisch aktiv. Der Router prüft zuerst, ob er sie <b>zulässt (admit)</b>. Das Ergebnis steht in <code>status.ingress[].conditions</code> (<code>Admitted: True/False</code>). Jeder IngressController, der die Route bedient, trägt dort einen eigenen Eintrag ein.</p>
+
+  <div class="card">
+    <h3>Regeln</h3>
+    <ul class="clean">
+      <li><b>Gleicher Host und Pfad in zwei Routes:</b> Die <b>ältere Route gewinnt</b>, die jüngere erhält <code>HostAlreadyClaimed</code>.</li>
+      <li><b><code>namespaceOwnership</code></b> (im IngressController unter <code>routeAdmission</code>):
+        <ul class="clean" style="margin-top:8px">
+          <li><code>Strict</code> (Default): Ein Hostname gehört dem Namespace, der ihn zuerst beansprucht. Andere Namespaces dürfen ihn nicht verwenden, auch nicht mit anderem Pfad.</li>
+          <li><code>InterNamespaceAllowed</code>: Andere Namespaces dürfen <b>andere Pfade</b> desselben Hosts nutzen. Nur sinnvoll, wenn sich die Namespaces vertrauen.</li>
+        </ul>
+      </li>
+      <li><b><code>wildcardPolicy</code>:</b> Routes mit <code>wildcardPolicy: Subdomain</code> (z. B. <code>*.shop.example.com</code>) sind nur zulässig, wenn der IngressController <code>wildcardPolicy: WildcardsAllowed</code> gesetzt hat. Default ist <code>WildcardsDisallowed</code>.</li>
+    </ul>
+<pre><code>oc get route shop -o yaml | yq '.status'
+<span class="c"># reason: HostAlreadyClaimed → anderer (älterer) Owner des Hostnamens</span></code></pre>
+  </div>
+
+  <div class="mnemo"><b>Grundbuch nach Eintragungsdatum.</b> Wer einen Hostnamen zuerst einträgt, besitzt ihn. Mit <code>Strict</code> gehört das ganze Grundstück dem Namespace, mit <code>InterNamespaceAllowed</code> lassen sich einzelne Pfade an Nachbarn vergeben.</div>
+</section>
+
+<!-- ================= 6 LASTVERTEILUNG ================= -->
+<section id="lastverteilung" class="rose">
+  <div class="sec-head"><div class="badge">6</div><h2>Lastverteilung, Sessions, Annotationen</h2></div>
+  <p class="sec-sub">Defaults pro Route-Typ und die Annotationen, mit denen sich das Verhalten einzelner Routes anpassen lässt.</p>
+
+  <div class="card">
+    <h3>Defaults</h3>
+    <table>
+      <thead><tr><th>Route-Typ</th><th>Standard-Algorithmus</th><th>Stickiness</th></tr></thead>
+      <tbody>
+        <tr><td>HTTP, Edge, Re-encrypt</td><td><code>random</code></td><td>Cookie, das der Router setzt</td></tr>
+        <tr><td>Passthrough</td><td><code>source</code> (Hash auf Client-IP)</td><td>über die Quell-IP, kein Cookie möglich</td></tr>
+      </tbody>
+    </table>
+    <ul class="clean" style="margin-top:12px">
+      <li>Bei Passthrough ist die Stickiness unzuverlässig, wenn ein vorgelagerter LB die Client-IP per SNAT verdeckt: Dann sehen alle Clients gleich aus.</li>
+      <li><code>roundrobin</code> ist möglich. Sein Zustand geht aber bei jedem Reload verloren, und Reloads können bis zu alle 5 s passieren.</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h3>Häufig genutzte Route-Annotationen</h3>
+    <p>Vollständig ausgeschrieben. Achtung: Die meisten Annotationen beginnen mit <code>haproxy.router.openshift.io/</code>, die Cookie-Annotationen und der Health-Check-Intervall aber mit <code>router.openshift.io/</code>.</p>
+    <div class="scroll-x">
+      <table>
+        <thead><tr><th>Annotation</th><th>Zweck</th><th>Beispiel</th></tr></thead>
+        <tbody>
+          <tr><td><code>haproxy.router.openshift.io/balance</code></td><td>Algorithmus: <code>random</code>, <code>source</code>, <code>roundrobin</code>, <code>leastconn</code></td><td><code>leastconn</code></td></tr>
+          <tr><td><code>haproxy.router.openshift.io/timeout</code></td><td>Server-Timeout dieser Route (Default 30 s)</td><td><code>5m</code></td></tr>
+          <tr><td><code>haproxy.router.openshift.io/timeout-tunnel</code></td><td>Timeout für WebSockets/Tunnel</td><td><code>1h</code></td></tr>
+          <tr><td><code>haproxy.router.openshift.io/disable_cookies</code></td><td>Cookie-basierte Stickiness aus</td><td><code>"true"</code></td></tr>
+          <tr><td><code>router.openshift.io/cookie_name</code></td><td>Eigener Name für das Sticky-Cookie</td><td><code>shop_sticky</code></td></tr>
+          <tr><td><code>router.openshift.io/cookie-same-site</code></td><td><code>Lax</code>, <code>Strict</code>, <code>None</code></td><td><code>Lax</code></td></tr>
+          <tr><td><code>haproxy.router.openshift.io/ip_allowlist</code></td><td>Erlaubte Quell-IPs/CIDRs, <b>durch Leerzeichen getrennt</b></td><td><code>10.0.0.0/8 192.168.1.10</code></td></tr>
+          <tr><td><code>haproxy.router.openshift.io/hsts_header</code></td><td>HSTS bei Edge/Re-encrypt</td><td><code>max-age=31536000;includeSubDomains</code></td></tr>
+          <tr><td><code>haproxy.router.openshift.io/rewrite-target</code></td><td>Pfad zum Backend umschreiben</td><td><code>/</code></td></tr>
+          <tr><td><code>haproxy.router.openshift.io/set-forwarded-headers</code></td><td><code>append</code>, <code>replace</code>, <code>never</code>, <code>if-none</code></td><td><code>replace</code></td></tr>
+          <tr><td><code>haproxy.router.openshift.io/rate-limit-connections</code></td><td>Rate Limiting aktivieren (dazu <code>.concurrent-tcp</code>, <code>.rate-http</code>, <code>.rate-tcp</code>)</td><td><code>"true"</code></td></tr>
+          <tr><td><code>haproxy.router.openshift.io/pod-concurrent-connections</code></td><td>Max. Verbindungen pro Pod und Router</td><td><code>100</code></td></tr>
+          <tr><td><code>router.openshift.io/haproxy.health.check.interval</code></td><td>Intervall der Backend-Health-Checks</td><td><code>10s</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+<pre><code>oc annotate route shop --overwrite haproxy.router.openshift.io/timeout=2m
+oc annotate route shop --overwrite haproxy.router.openshift.io/ip_allowlist="10.0.0.0/8 172.16.0.0/12"</code></pre>
+  </div>
+
+  <div class="warn"><b>Stolperfallen:</b> Eine <code>ip_allowlist</code> mit anderem Trennzeichen als dem Leerzeichen wird <b>ohne Fehlermeldung ignoriert</b>, und die Route ist dann offen. Bis 61 Einträge stehen direkt in der <code>haproxy.config</code>, größere Listen landen in einer eigenen Datei. Timeouts ohne Einheit werden als Millisekunden gelesen.</div>
+</section>
+
+<!-- ================= 7 INGRESSCONTROLLER ================= -->
+<section id="ingresscontroller" class="mint">
+  <div class="sec-head"><div class="badge">7</div><h2>Den IngressController konfigurieren</h2></div>
+  <p class="sec-sub">Replicas, Zertifikat, Platzierung, Admission-Regeln, Logging, Tuning, HAProxy-Version und zusätzliche Router.</p>
+
+  <div class="card">
+<pre><code>oc -n openshift-ingress-operator get ingresscontroller
+oc -n openshift-ingress-operator edit ingresscontroller default</code></pre>
+  </div>
+
+  <div class="card">
+    <h3>Wichtige Felder</h3>
+<pre><code>apiVersion: operator.openshift.io/v1
+kind: IngressController
+metadata:
+  name: default
+  namespace: openshift-ingress-operator
+spec:
+  replicas: 3                          <span class="c"># Default 2 (HA), 1 (SingleReplica)</span>
+  defaultCertificate:
+    name: apps-wildcard-cert           <span class="c"># Secret in openshift-ingress, tls.crt + tls.key</span>
+  nodePlacement:                       <span class="c"># Router auf Infra-Nodes</span>
+    nodeSelector:
+      matchLabels:
+        node-role.kubernetes.io/infra: ""
+    tolerations:
+    - key: node-role.kubernetes.io/infra
+      operator: Exists
+      effect: NoSchedule
+  routeAdmission:
+    namespaceOwnership: Strict
+    wildcardPolicy: WildcardsDisallowed
+  httpHeaders:
+    forwardedHeaderPolicy: Append      <span class="c"># Append | Replace | IfNone | Never</span>
+  logging:
+    access:
+      destination:
+        type: Container                <span class="c"># Sidecar "logs" im Router-Pod; alternativ Syslog</span>
+  tuningOptions:
+    reloadInterval: 5s
+    maxConnections: 50000
+    clientTimeout: 30s
+    serverTimeout: 30s
+    tunnelTimeout: 1h</code></pre>
+  </div>
+
+  <div class="card">
+    <h3>Tuning-Defaults im Überblick</h3>
+    <div class="scroll-x">
+      <table>
+        <thead><tr><th>Option</th><th>Default</th><th>Hinweis</th></tr></thead>
+        <tbody>
+          <tr><td><code>replicas</code></td><td>2 bei HA-Topologie, 1 bei SingleReplica</td><td>auf mindestens so viele Nodes wie Replicas verteilen</td></tr>
+          <tr><td><code>threadCount</code></td><td>4</td><td>max. 64, Änderung laut Red Hat nicht empfohlen</td></tr>
+          <tr><td><code>maxConnections</code></td><td>50000</td><td><code>-1</code> = aus ulimit berechnet, sonst 2000 bis 2 000 000</td></tr>
+          <tr><td><code>clientTimeout</code> / <code>serverTimeout</code></td><td>30 s</td><td>pro Route per Annotation überschreibbar</td></tr>
+          <tr><td><code>clientFinTimeout</code> / <code>serverFinTimeout</code></td><td>1 s</td><td></td></tr>
+          <tr><td><code>tunnelTimeout</code></td><td>1 h</td><td>WebSockets</td></tr>
+          <tr><td><code>tlsInspectDelay</code></td><td>5 s</td><td>Wartezeit auf SNI</td></tr>
+          <tr><td><code>healthCheckInterval</code></td><td>5 s</td><td></td></tr>
+          <tr><td><code>reloadInterval</code></td><td>5 s</td><td>höher = weniger Reloads, aber spätere Aktualisierung</td></tr>
+          <tr><td><code>headerBufferBytes</code></td><td>32768</td><td>Änderung nicht empfohlen</td></tr>
+          <tr><td>Access Logs</td><td>aus</td><td>müssen aktiv eingeschaltet werden</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>HAProxy-Version</h3>
+    <p>Laut Release Notes enthält die 4.22-API das Feld <code>spec.haproxyVersion</code> ab <b>OpenShift 4.22.11</b>. Damit lässt sich vor dem Update auf 5.0 <code>"2.8"</code> setzen, um den automatischen Wechsel auf HAProxy 3.2 zu vermeiden. OpenShift 4.22 nutzt HAProxy 2.8 (2.8.18). OpenShift 5.0 verwendet standardmäßig <b>HAProxy 3.2</b> (3.2.22); <b>2.8</b> (2.8.27) bleibt für die Migration wählbar und soll später entfallen. Die tatsächlich verwendete Version steht in <code>status.effectiveHAProxyVersion</code>.</p>
+    <ul class="clean" style="margin-top:12px">
+      <li><b>Bei 2.8 bleiben:</b> das Feld auf 4.22.11 oder neuer vor dem Update auf <code>"2.8"</code> setzen.</li>
+      <li><b>Beim neuen Default bleiben:</b> nach dem Update auf <code>3.2</code> pinnen, damit ein späterer Default-Wechsel nicht automatisch greift.</li>
+      <li><b>Update-Sperre:</b> Ist eine festgelegte Version in der Zielversion eines Updates nicht mehr unterstützt, blockiert ein Preflight-Check das Update, bis das Feld geleert oder geändert ist.</li>
+    </ul>
+    <div class="warn"><b>HAProxy 3.2 prüft Requests strenger.</b> Unter anderem werden fehlerhafte Request-Targets, die nicht mit <code>/</code> beginnen, abgelehnt. Auch das Festhalten an 2.8 bewahrt das bisherige Verhalten nicht vollständig: 5.0 liefert 2.8.27 statt 2.8.18, ebenfalls mit strengerer Request-Prüfung. Vor dem Update auf 5.0 die Release Notes zu den Verhaltensänderungen gegen die eigenen Clients prüfen.</div>
+  </div>
+
+  <div class="card">
+    <h3>Sharding – mehrere Router</h3>
+    <p>Zusätzliche IngressController teilen den Verkehr auf, z. B. intern/extern, nach Mandant oder nach Sicherheitszone.</p>
+    <svg viewBox="0 0 860 300" width="100%" style="max-width:840px;display:block;margin:12px auto 6px" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Sharding: Verkehr aus dem Internet geht an den IngressController default für *.apps.ocp.example.com, dessen routeSelector Routes mit type=intern ausschließt; er bedient die Route shop ohne Label. Verkehr aus dem Firmennetz geht an den IngressController intern für *.intern.ocp.example.com mit routeSelector type=intern; er bedient die Route admin mit Label type=intern." font-family="Inter, sans-serif">
+      <defs>
+        <marker id="sh-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--sky-deep)"/></marker>
+        <marker id="sh-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--lav-deep)"/></marker>
+      </defs>
+
+      <circle cx="80" cy="80" r="50" fill="var(--sky)" stroke="var(--sky-deep)" stroke-width="1.6"/>
+      <text x="80" y="85" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--sky-deep)">Internet</text>
+      <circle cx="80" cy="220" r="50" fill="var(--lav)" stroke="var(--lav-deep)" stroke-width="1.6"/>
+      <text x="80" y="225" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--lav-deep)">Firmennetz</text>
+
+      <rect x="180" y="20" width="670" height="270" rx="14" fill="var(--paper)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="196" y="40" font-family="Sora,sans-serif" font-weight="700" font-size="10.5" fill="var(--ink-soft)">Cluster</text>
+
+      <rect x="210" y="46" width="330" height="70" rx="12" fill="var(--card)" stroke="var(--sky-deep)" stroke-width="1.5"/>
+      <text x="226" y="68" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--ink)">IngressController default</text>
+      <text x="226" y="86" font-family="JetBrains Mono, monospace" font-size="10" fill="var(--ink-soft)">*.apps.ocp.example.com</text>
+      <text x="226" y="104" font-family="JetBrains Mono, monospace" font-size="10" fill="var(--sky-deep)">routeSelector: type notin (intern)</text>
+
+      <rect x="210" y="186" width="330" height="70" rx="12" fill="var(--card)" stroke="var(--lav-deep)" stroke-width="1.5"/>
+      <text x="226" y="208" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--ink)">IngressController intern</text>
+      <text x="226" y="226" font-family="JetBrains Mono, monospace" font-size="10" fill="var(--ink-soft)">*.intern.ocp.example.com</text>
+      <text x="226" y="244" font-family="JetBrains Mono, monospace" font-size="10" fill="var(--lav-deep)">routeSelector: type=intern</text>
+
+      <rect x="620" y="56" width="200" height="50" rx="10" fill="var(--sky)" stroke="var(--sky-deep)" stroke-width="1.4"/>
+      <text x="720" y="77" text-anchor="middle" font-size="11" font-weight="600" fill="var(--sky-deep)">Route shop</text>
+      <text x="720" y="94" text-anchor="middle" font-size="10" fill="var(--sky-deep)">kein Label</text>
+      <rect x="620" y="196" width="200" height="50" rx="10" fill="var(--lav)" stroke="var(--lav-deep)" stroke-width="1.4"/>
+      <text x="720" y="217" text-anchor="middle" font-size="11" font-weight="600" fill="var(--lav-deep)">Route admin</text>
+      <text x="720" y="234" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="var(--lav-deep)">type=intern</text>
+
+      <path d="M130 80 H206" fill="none" stroke="var(--sky-deep)" stroke-width="1.8" marker-end="url(#sh-a)"/>
+      <path d="M130 220 H206" fill="none" stroke="var(--lav-deep)" stroke-width="1.8" marker-end="url(#sh-b)"/>
+      <path d="M540 81 H616" fill="none" stroke="var(--sky-deep)" stroke-width="1.8" marker-end="url(#sh-a)"/>
+      <path d="M540 221 H616" fill="none" stroke="var(--lav-deep)" stroke-width="1.8" marker-end="url(#sh-b)"/>
+    </svg>
+<pre><code>apiVersion: operator.openshift.io/v1
+kind: IngressController
+metadata:
+  name: intern
+  namespace: openshift-ingress-operator
+spec:
+  domain: intern.ocp.example.com
+  endpointPublishingStrategy:
+    type: HostNetwork
+  routeSelector:
+    matchLabels:
+      type: intern
+  <span class="c"># alternativ/zusätzlich:</span>
+  <span class="c"># namespaceSelector:</span>
+  <span class="c">#   matchLabels:</span>
+  <span class="c">#     zone: intern</span></code></pre>
+    <ul class="clean" style="margin-top:12px">
+      <li>Der Default-Controller muss die Shard-Routes <b>ausschließen</b>, sonst bedient er sie mit. Eine Route kann von mehreren Controllern gleichzeitig zugelassen werden.</li>
+      <li><code>domain</code> und <code>endpointPublishingStrategy</code> lassen sich nach dem Anlegen nur eingeschränkt ändern. Vorher planen.</li>
+      <li>Jeder Shard braucht eine passende DNS- und Erreichbarkeitskonfiguration. Bei <code>HostNetwork</code> mit identischen Bind-Ports müssen die Router auf getrennten Nodes laufen; mit abweichenden Ports können mehrere HostNetwork-IngressController dieselben Nodes nutzen (Beispiel unten). Getrennte Nodes und eigene LBs/VIPs sind zusätzlich zur Sicherheits- und Fehlerisolation sinnvoll, aber keine technische Pflicht.</li>
+    </ul>
+<pre><code>spec:
+  endpointPublishingStrategy:
+    type: HostNetwork
+    hostNetwork:
+      httpPort: 8080
+      httpsPort: 8443
+      statsPort: 1937</code></pre>
+  </div>
+
+  <div class="mnemo"><b>Sharding sind getrennte Eingänge.</b> Haupteingang für Besucher, Lieferanteneingang für Personal. Ohne Ausschluss im Default-Controller steht die Lieferantentür auch im Foyer offen.</div>
+</section>
+
+<!-- ================= 8 BETRIEB ================= -->
+<section id="betrieb" class="sky">
+  <div class="sec-head"><div class="badge">8</div><h2>Betrieb und Fehlersuche</h2></div>
+  <p class="sec-sub">Zustand prüfen, gerenderte Konfiguration lesen, typische Fehlerbilder zuordnen.</p>
+
+  <div class="card">
+    <h3>Nützliche Befehle</h3>
+<pre><code><span class="c"># Zustand</span>
+oc get co ingress
+oc -n openshift-ingress-operator get ingresscontroller default -o yaml | yq '.status.conditions'
+oc -n openshift-ingress get pods -o wide
+
+<span class="c"># Gerenderte HAProxy-Konfiguration ansehen</span>
+oc -n openshift-ingress rsh deploy/router-default \
+  cat /var/lib/haproxy/conf/haproxy.config | less
+
+<span class="c"># Einen Backend-Eintrag für eine Route finden</span>
+oc -n openshift-ingress rsh deploy/router-default \
+  grep -A15 "be_edge_http:webshop:shop" /var/lib/haproxy/conf/haproxy.config
+
+<span class="c"># Router-Logs / Access-Logs (Sidecar "logs")</span>
+oc -n openshift-ingress logs deploy/router-default -c router
+oc -n openshift-ingress logs deploy/router-default -c logs
+
+<span class="c"># Admission-Status aller Routes, pro Router (wichtig bei Sharding)</span>
+<span class="c"># Spalten: Namespace, Route, Router, Host, Admitted, Grund</span>
+oc get routes -A -o json | jq -r '
+  .items[] as $r
+  | $r.status.ingress[]? as $i
+  | $i.conditions[]?
+  | select(.type == "Admitted")
+  | [$r.metadata.namespace, $r.metadata.name, $i.routerName, $i.host, .status, (.reason // "-")]
+  | @tsv'</code></pre>
+    <ul class="clean" style="margin-top:12px">
+      <li><b>Backend-Namen</b> folgen Typ und Namespace: <code>be_http:&lt;ns&gt;:&lt;route&gt;</code>, <code>be_edge_http:&lt;ns&gt;:&lt;route&gt;</code>, <code>be_secure:&lt;ns&gt;:&lt;route&gt;</code> (Re-encrypt), <code>be_tcp:&lt;ns&gt;:&lt;route&gt;</code> (Passthrough).</li>
+      <li><b>Metriken:</b> Die Router-Pods liefern HAProxy- und Router-Metriken an das Cluster-Monitoring (<code>haproxy_*</code>, z. B. <code>haproxy_backend_up</code>, <code>haproxy_server_http_responses_total</code>).</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h3>Typische Fehlerbilder</h3>
+    <div class="scroll-x">
+      <table>
+        <thead><tr><th>Symptom</th><th>Häufige Ursache</th><th>Prüfen</th></tr></thead>
+        <tbody>
+          <tr><td>503 „Application is not available“</td><td>Keine bereiten Endpoints, Selector passt nicht, <code>targetPort</code> falsch, Route nicht zugelassen</td><td><code>oc get endpointslices -l kubernetes.io/service-name=&lt;svc&gt;</code>, Readiness, Route-Status</td></tr>
+          <tr><td>Route <code>Admitted: False</code>, <code>HostAlreadyClaimed</code></td><td>Hostname gehört einer älteren Route bzw. einem anderen Namespace</td><td>ältere Route suchen, <code>namespaceOwnership</code></td></tr>
+          <tr><td>504 / Abbruch nach 30 s</td><td>Server-Timeout bei langen Requests</td><td>Annotation <code>timeout</code></td></tr>
+          <tr><td>WebSocket bricht ab</td><td>Tunnel-Timeout, Proxy davor</td><td><code>timeout-tunnel</code>, externer LB</td></tr>
+          <tr><td>Falsches Zertifikat</td><td>Route ohne eigenes Zertifikat → Default-Wildcard, oder Passthrough → Pod-Zertifikat</td><td><code>openssl s_client -connect &lt;lb&gt;:443 -servername &lt;host&gt;</code></td></tr>
+          <tr><td>Re-encrypt: 503</td><td>Router vertraut dem Pod-Zertifikat nicht, oder der Pod spricht kein TLS auf dem <code>targetPort</code></td><td><code>destinationCACertificate</code>, Service-CA</td></tr>
+          <tr><td>Route mit <code>externalCertificate</code> wird abgelehnt</td><td>Router-Service-Account darf das Secret nicht lesen</td><td>Role/RoleBinding für <code>openshift-ingress:router</code></td></tr>
+          <tr><td>Session springt zwischen Pods</td><td>Cookies deaktiviert/blockiert, Passthrough hinter SNAT</td><td><code>disable_cookies</code>, Client-IP am Router</td></tr>
+          <tr><td>Route mit IP-Allowlist ist offen</td><td>Falsches Trennzeichen in <code>ip_allowlist</code></td><td>nur Leerzeichen</td></tr>
+          <tr><td>Änderungen greifen verzögert</td><td>Reloads gebündelt</td><td><code>reloadInterval</code></td></tr>
+          <tr><td>Nur jeder zweite Request klappt</td><td>Externer LB zeigt auf Nodes ohne Router-Pod (<code>HostNetwork</code>)</td><td>LB-Pool auf die Router-Nodes, Health Check <code>:1936/healthz/ready</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 9 GATEWAY ================= -->
+<section id="gateway" class="lav">
+  <div class="sec-head"><div class="badge">9</div><h2>Abgrenzung: Gateway API</h2></div>
+  <p class="sec-sub">Seit OpenShift 4.19 gibt es zusätzlich die <b>Gateway API</b> (<code>gateway.networking.k8s.io/v1</code>). Sie läuft <b>parallel</b> zum HAProxy-Router und ersetzt ihn nicht.</p>
+
+  <div class="card">
+    <svg viewBox="0 0 860 270" width="100%" style="max-width:840px;display:block;margin:6px auto" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Zwei parallele Wege unter dem Ingress Operator. Klassisch: Route oder Ingress werden vom HAProxy-Router router-default bedient. Gateway API: Die GatewayClass mit controllerName openshift.io/gateway-controller/v1 gehört zum Gateway, an das HTTPRoutes gebunden werden; die Datenebene ist Envoy aus OpenShift Service Mesh 3.x." font-family="Inter, sans-serif">
+      <defs>
+        <marker id="gw-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--ink-soft)"/></marker>
+      </defs>
+
+      <rect x="20" y="105" width="150" height="56" rx="12" fill="var(--mint)" stroke="var(--mint-deep)" stroke-width="1.6"/>
+      <text x="95" y="138" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--mint-deep)">Ingress Operator</text>
+
+      <!-- Klassisch -->
+      <rect x="210" y="16" width="630" height="96" rx="14" fill="var(--paper)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="226" y="36" font-family="Sora,sans-serif" font-weight="700" font-size="10.5" fill="var(--ink-soft)">Klassisch</text>
+      <rect x="240" y="46" width="180" height="48" rx="10" fill="var(--card)" stroke="var(--line)" stroke-width="1.4"/>
+      <text x="330" y="75" text-anchor="middle" font-size="11" font-weight="600" fill="var(--ink)">Route / Ingress</text>
+      <rect x="520" y="46" width="290" height="48" rx="10" fill="var(--peach)" stroke="var(--peach-deep)" stroke-width="1.4"/>
+      <text x="665" y="66" text-anchor="middle" font-size="11" font-weight="600" fill="var(--peach-deep)">HAProxy-Router</text>
+      <text x="665" y="83" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="var(--peach-deep)">router-default</text>
+      <path d="M420 70 H516" fill="none" stroke="var(--ink-soft)" stroke-width="1.5" marker-end="url(#gw-a)"/>
+
+      <!-- Gateway API -->
+      <rect x="210" y="128" width="630" height="132" rx="14" fill="var(--paper)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="226" y="148" font-family="Sora,sans-serif" font-weight="700" font-size="10.5" fill="var(--ink-soft)">Gateway API</text>
+      <rect x="240" y="158" width="180" height="40" rx="10" fill="var(--card)" stroke="var(--lav-deep)" stroke-width="1.4"/>
+      <text x="330" y="183" text-anchor="middle" font-size="11" font-weight="600" fill="var(--ink)">GatewayClass</text>
+      <rect x="240" y="208" width="180" height="40" rx="10" fill="var(--card)" stroke="var(--lav-deep)" stroke-width="1.4"/>
+      <text x="330" y="233" text-anchor="middle" font-size="11" font-weight="600" fill="var(--ink)">HTTPRoute</text>
+      <rect x="455" y="182" width="110" height="44" rx="10" fill="var(--lav)" stroke="var(--lav-deep)" stroke-width="1.4"/>
+      <text x="510" y="209" text-anchor="middle" font-size="11" font-weight="600" fill="var(--lav-deep)">Gateway</text>
+      <rect x="600" y="182" width="210" height="44" rx="10" fill="var(--sky)" stroke="var(--sky-deep)" stroke-width="1.4"/>
+      <text x="705" y="201" text-anchor="middle" font-size="11" font-weight="600" fill="var(--sky-deep)">Envoy</text>
+      <text x="705" y="217" text-anchor="middle" font-size="10" fill="var(--sky-deep)">OSSM 3.x / Istio</text>
+      <path d="M420 178 C440 178, 435 196, 451 198" fill="none" stroke="var(--ink-soft)" stroke-width="1.5" marker-end="url(#gw-a)"/>
+      <path d="M420 228 C440 228, 435 212, 451 210" fill="none" stroke="var(--ink-soft)" stroke-width="1.5" marker-end="url(#gw-a)"/>
+      <path d="M565 204 H596" fill="none" stroke="var(--ink-soft)" stroke-width="1.5" marker-end="url(#gw-a)"/>
+
+      <path d="M170 120 H665 V98" fill="none" stroke="var(--mint-deep)" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#gw-a)"/>
+      <text x="690" y="112" font-size="9.5" fill="var(--mint-deep)">verwaltet</text>
+      <path d="M170 142 C190 142, 200 178, 236 178" fill="none" stroke="var(--mint-deep)" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#gw-a)"/>
+    </svg>
+  </div>
+
+  <div class="card">
+    <div class="scroll-x">
+      <table>
+        <thead><tr><th></th><th>Route + HAProxy-Router</th><th>Gateway API</th></tr></thead>
+        <tbody>
+          <tr><td><b>Datenebene</b></td><td>HAProxy</td><td>Envoy (OpenShift Service Mesh 3.x)</td></tr>
+          <tr><td><b>Aktivierung</b></td><td>immer vorhanden</td><td><code>GatewayClass</code> mit <code>controllerName: openshift.io/gateway-controller/v1</code> anlegen</td></tr>
+          <tr><td><b>Erweiterte Funktionen</b></td><td>über OpenShift-spezifische Annotationen</td><td>über portable API-Felder</td></tr>
+          <tr><td><b>Rollentrennung</b></td><td>gering</td><td>GatewayClass (Plattform) / Gateway (Cluster-Admin) / HTTPRoute (Entwickler)</td></tr>
+          <tr><td><b>Einschränkungen</b></td><td>–</td><td>keine User-Defined Networks (UDN), mehr Objekte für einfache Fälle</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="warn"><b>Plattformunterstützung der integrierten Implementierung hängt von der Version ab.</b> OpenShift 4.20: laut Release Notes auf Bare Metal, vSphere, Nutanix, KubeVirt und Plattform <code>None</code> nicht unterstützt. OpenShift 4.22: On-Prem-Betrieb beschrieben; dafür ist ein funktionierender Load-Balancer-Controller nötig – getestet und zertifiziert mit MetalLB – und passendes DNS. Das gilt für die integrierte OpenShift-Implementierung, nicht pauschal für jede Gateway-API-Implementierung.</div>
+    <p>Für bestehende Workloads bleiben Routes der Standard. Für neue Setups, die portable Konfiguration oder feinere Rollentrennung brauchen, kommt die Gateway API in Frage.</p>
+  </div>
+</section>
+
+<!-- ================= 10 CHECKLISTE ================= -->
+<section id="checkliste" class="peach">
+  <div class="sec-head"><div class="badge">10</div><h2>Checkliste</h2></div>
+  <p class="sec-sub">Vor dem Go-Live und vor jedem Update.</p>
+
+  <div class="card">
+    <ul class="clean">
+      <li>Wildcard-DNS <code>*.apps</code> zeigt auf LB/VIP, der LB prüft die Router-Nodes per Health Check (<code>:1936/healthz/ready</code>)</li>
+      <li>HA-Cluster: Router-Replicas ≥ 2 und auf verschiedene Nodes verteilt (bevorzugt Infra-Nodes)</li>
+      <li>Eigenes Default-Zertifikat statt des generierten (Unternehmens-PKI)</li>
+      <li>TLS-Modus pro Route bewusst gewählt: Edge als Standard, Re-encrypt für verschlüsselte Strecke bis zum Pod, Passthrough nur bei mTLS oder eigenem TLS im Pod</li>
+      <li><code>insecureEdgeTerminationPolicy: Redirect</code> für öffentliche Apps</li>
+      <li>Bei <code>externalCertificate</code>: Leserecht des Router-Service-Accounts auf das Secret</li>
+      <li>Access Logs aktiviert, wo Nachvollziehbarkeit gefordert ist</li>
+      <li>Timeouts für lange Requests/WebSockets per Annotation gesetzt</li>
+      <li>Bei Sharding: Default-Controller schließt die Shard-Routes aus</li>
+      <li>HAProxy-Version vor Updates prüfen (<code>status.effectiveHAProxyVersion</code>), vor 5.0 die Verhaltensänderungen von HAProxy 3.2 testen</li>
+    </ul>
+  </div>
+</section>
+
+</main>
+
+<footer>Quellen: Red Hat – <a href="https://docs.redhat.com/en/documentation/openshift_container_platform/4.20/html/ingress_and_load_balancing/routes"><i>OpenShift 4.20: Ingress and load balancing – Routes</i></a> · <a href="https://docs.redhat.com/en/documentation/openshift_container_platform/5.0/html/networking_operators/configuring-ingress"><i>OpenShift 5.0: Ingress Operator in OpenShift Container Platform</i></a> · <i>OpenShift 5.0 Release Notes – Networking</i> · <i>OpenShift 4.22: Configuring Gateway API</i> · <a href="https://docs.redhat.com/en/documentation/openshift_container_platform/4.22/html/operator_apis/ingresscontroller-operator-openshift-io-v1"><i>API-Referenz IngressController [operator.openshift.io/v1]</i></a> · OKD 4.20/4.21 – <i>Gateway API with the Ingress Operator</i>. Stand November 2026: OpenShift 4.20–4.22 und 5.0.</footer>
+
+</body>
+</html>
