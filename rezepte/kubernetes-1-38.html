@@ -1,0 +1,848 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kubernetes 1.38 – Neuerungen, Entfernungen und Upgrade-Prüfung</title>
+<meta name="rezept-kategorie"    content="cluster-ops">
+<meta name="rezept-beschreibung" content="Was in Kubernetes 1.38 stabil wird, was wegfällt und was vor dem Upgrade zu prüfen ist: entfernte Feature Gates, strikte IP-Validierung, Swap mit Pod-Level-Resources, cgroup-Treiber, neue Stable-, Beta- und Alpha-Funktionen.">
+<meta name="rezept-stand"        content="Kubernetes 1.38 · 12/2026">
+<meta name="rezept-suche"        content="kubernetes 1.38 release upgrade lotus of the heart feature gates entfernt strictipcidrvalidation ip cidr validierung cve-2021-29923 limitedswap swap pod-level resources in-place resize containerd 1.x cgroup driver runtimeconfig kubelet_cri_losing_support dra partitionable devices consumable capacity binding conditions websockets spdy kuberc watchlist stopsignal grpc tls probe h2c statefulset recreate emptydir mode workload aware scheduling gang scheduling kubelet certificate ml-dsa dynamic containers evictionrequest perpodpidlimit networkisolatedpods">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:#33394a;
+  --ink-soft:#5c6376;
+  --paper:#fbfaf7;
+  --card:#ffffff;
+  --line:#e9e6df;
+  --code-bg:#31364a;
+  --code-ink:#e8eaf2;
+  --mint:#d9f2e4;      --mint-deep:#2f8f6b;
+  --sky:#dcebf9;       --sky-deep:#2d6fa8;
+  --lav:#e7e2f7;       --lav-deep:#6b5bb5;
+  --peach:#fbe6d7;     --peach-deep:#c2703d;
+  --butter:#faf0cf;    --butter-deep:#a5842a;
+  --rose:#f9e0e6;      --rose-deep:#b34f6d;
+  --aqua:#d7eff0;      --aqua-deep:#2b8288;
+  --r-lg:26px; --r-md:18px; --r-sm:12px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth;scroll-padding-top:90px}
+body{font-family:'Inter',sans-serif;background:var(--paper);color:var(--ink);line-height:1.65;font-size:16px}
+h1,h2,h3,h4{font-family:'Sora',sans-serif;line-height:1.2}
+
+/* ---------- Kopf ---------- */
+header{max-width:1060px;margin:0 auto;padding:56px 24px 8px}
+.kicker{display:inline-block;background:var(--lav);color:var(--lav-deep);font-weight:600;font-size:.8rem;letter-spacing:.08em;text-transform:uppercase;padding:6px 14px;border-radius:999px;margin-bottom:18px}
+header h1{font-size:clamp(1.9rem,4.5vw,3rem);font-weight:800;letter-spacing:-.02em}
+header h1 span{color:var(--mint-deep)}
+.lede{color:var(--ink-soft);max-width:640px;margin-top:14px;font-size:1.05rem}
+
+/* ---------- Route ---------- */
+.route{max-width:1060px;margin:34px auto 10px;padding:0 24px;display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.route a{display:flex;flex-direction:column;gap:8px;text-decoration:none;color:var(--ink);background:var(--card);border:1.5px solid var(--line);border-radius:var(--r-md);padding:16px 14px;transition:transform .15s ease,box-shadow .15s ease}
+.route a:hover,.route a:focus-visible{transform:translateY(-3px);box-shadow:0 8px 22px rgba(60,60,90,.10);outline:none}
+.route .dot{width:34px;height:34px;border-radius:12px;display:grid;place-items:center;font-family:'Sora';font-weight:700;font-size:.9rem}
+.route .t{font-weight:600;font-size:.86rem;line-height:1.3}
+.route .s{font-size:.74rem;color:var(--ink-soft)}
+.route a:nth-child(1) .dot{background:var(--aqua);color:var(--aqua-deep)}
+.route a:nth-child(2) .dot{background:var(--mint);color:var(--mint-deep)}
+.route a:nth-child(3) .dot{background:var(--sky);color:var(--sky-deep)}
+.route a:nth-child(4) .dot{background:var(--lav);color:var(--lav-deep)}
+.route a:nth-child(5) .dot{background:var(--peach);color:var(--peach-deep)}
+.route a:nth-child(6) .dot{background:var(--butter);color:var(--butter-deep)}
+.route a:nth-child(7) .dot{background:var(--rose);color:var(--rose-deep)}
+.route a:nth-child(8) .dot{background:var(--mint);color:var(--mint-deep)}
+.route a:nth-child(9) .dot{background:var(--sky);color:var(--sky-deep)}
+.route a:nth-child(10) .dot{background:var(--lav);color:var(--lav-deep)}
+.route a:nth-child(11) .dot{background:var(--peach);color:var(--peach-deep)}
+
+/* ---------- Sticky-Nav ---------- */
+nav{position:sticky;top:0;z-index:50;background:rgba(251,250,247,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);margin-top:26px}
+nav .wrap{max-width:1060px;margin:0 auto;padding:10px 24px;display:flex;gap:8px;overflow-x:auto}
+nav a{white-space:nowrap;text-decoration:none;font-size:.82rem;font-weight:600;color:var(--ink-soft);padding:7px 14px;border-radius:999px;border:1px solid transparent}
+nav a:hover{background:var(--card);border-color:var(--line);color:var(--ink)}
+
+/* ---------- Sektionen ---------- */
+main{max-width:1060px;margin:0 auto;padding:20px 24px 90px}
+section{margin-top:64px}
+.sec-head{display:flex;align-items:center;gap:16px;margin-bottom:8px}
+.badge{width:52px;height:52px;border-radius:16px;display:grid;place-items:center;font-family:'Sora';font-weight:800;font-size:1.25rem;flex-shrink:0}
+section h2{font-size:clamp(1.4rem,3vw,1.9rem);font-weight:700}
+.sec-sub{color:var(--ink-soft);margin-bottom:22px;max-width:720px}
+.aqua .badge{background:var(--aqua);color:var(--aqua-deep)}
+.mint .badge{background:var(--mint);color:var(--mint-deep)}
+.sky .badge{background:var(--sky);color:var(--sky-deep)}
+.lav .badge{background:var(--lav);color:var(--lav-deep)}
+.peach .badge{background:var(--peach);color:var(--peach-deep)}
+.butter .badge{background:var(--butter);color:var(--butter-deep)}
+.rose .badge{background:var(--rose);color:var(--rose-deep)}
+
+/* ---------- Karten & Schritte ---------- */
+.card{background:var(--card);border:1.5px solid var(--line);border-radius:var(--r-lg);padding:26px 28px;margin-bottom:20px}
+.card h3{font-size:1.08rem;margin-bottom:14px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+ol.steps{list-style:none;counter-reset:s;display:flex;flex-direction:column;gap:14px}
+ol.steps li{counter-increment:s;display:grid;grid-template-columns:34px 1fr;gap:14px;align-items:start}
+ol.steps li::before{content:counter(s);width:30px;height:30px;border-radius:10px;display:grid;place-items:center;font-family:'Sora';font-weight:700;font-size:.85rem;margin-top:2px}
+.aqua ol.steps li::before{background:var(--aqua);color:var(--aqua-deep)}
+.mint ol.steps li::before{background:var(--mint);color:var(--mint-deep)}
+.sky ol.steps li::before{background:var(--sky);color:var(--sky-deep)}
+.lav ol.steps li::before{background:var(--lav);color:var(--lav-deep)}
+.peach ol.steps li::before{background:var(--peach);color:var(--peach-deep)}
+.butter ol.steps li::before{background:var(--butter);color:var(--butter-deep)}
+.rose ol.steps li::before{background:var(--rose);color:var(--rose-deep)}
+.steps b{font-weight:600}
+.steps small{display:block;color:var(--ink-soft);font-size:.86rem;margin-top:2px}
+
+ul.clean{list-style:none;display:flex;flex-direction:column;gap:10px}
+ul.clean li{padding-left:24px;position:relative}
+ul.clean li::before{content:"";position:absolute;left:4px;top:.62em;width:9px;height:9px;border-radius:3px;background:var(--line)}
+.aqua ul.clean li::before{background:var(--aqua-deep)}
+.mint ul.clean li::before{background:var(--mint-deep)}
+.sky ul.clean li::before{background:var(--sky-deep)}
+.lav ul.clean li::before{background:var(--lav-deep)}
+.peach ul.clean li::before{background:var(--peach-deep)}
+.butter ul.clean li::before{background:var(--butter-deep)}
+.rose ul.clean li::before{background:var(--rose-deep)}
+
+/* ---------- Code ---------- */
+pre{background:var(--code-bg);color:var(--code-ink);border-radius:var(--r-sm);padding:16px 18px;overflow-x:auto;font-family:'JetBrains Mono',monospace;font-size:.82rem;line-height:1.6;margin:10px 0}
+code{font-family:'JetBrains Mono',monospace;font-size:.85em;background:#efede7;border-radius:6px;padding:2px 6px}
+pre code{background:none;padding:0;font-size:1em}
+pre .c{color:#9aa3c0}
+
+/* ---------- Hinweisboxen ---------- */
+.note,.warn,.mnemo{border-radius:var(--r-md);padding:14px 18px;margin:14px 0;font-size:.92rem}
+.note{background:var(--sky)}
+.warn{background:var(--rose)}
+.mnemo{background:var(--butter)}
+.note b,.warn b,.mnemo b{font-weight:700}
+.mnemo::before{content:"🧠 Merkbild · ";font-weight:700}
+.warn::before{content:"⚠️ ";font-weight:700}
+
+/* ---------- Tabellen ---------- */
+table{width:100%;border-collapse:separate;border-spacing:0;font-size:.88rem;margin:10px 0}
+th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-family:'Sora';font-size:.78rem;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-soft)}
+tr:last-child td{border-bottom:none}
+thead th:first-child{border-top-left-radius:var(--r-sm)}
+thead th:last-child{border-top-right-radius:var(--r-sm)}
+thead{background:var(--paper)}
+.scroll-x{overflow-x:auto}
+.scroll-x table{min-width:640px}
+
+
+/* ---------- Details ---------- */
+details{border:1.5px solid var(--line);border-radius:var(--r-md);margin:12px 0;background:var(--card)}
+details summary{cursor:pointer;padding:14px 18px;font-weight:600;font-size:.94rem;list-style:none;display:flex;align-items:center;gap:10px}
+details summary::before{content:"+";font-family:'Sora';font-weight:700;width:24px;height:24px;border-radius:8px;background:var(--paper);display:grid;place-items:center;flex-shrink:0}
+details[open] summary::before{content:"–"}
+details .inner{padding:0 18px 18px}
+summary::-webkit-details-marker{display:none}
+
+footer{max-width:1060px;margin:0 auto;padding:30px 24px 60px;color:var(--ink-soft);font-size:.82rem;border-top:1px solid var(--line)}
+footer a{color:var(--ink-soft)}
+
+@media(max-width:820px){
+  .route{grid-template-columns:repeat(2,1fr)}
+  .grid2{grid-template-columns:1fr}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.route a{transition:none}}
+</style>
+</head>
+<body>
+
+<header>
+  <span class="kicker">Kubernetes v1.38.0 · Release · Upgrade-Prüfung</span>
+  <h1>Kubernetes 1.38:<br>Neuerungen, Entfernungen und <span>Upgrade-Prüfung</span></h1>
+  <p class="lede">Kubernetes 1.38 („The Lotus of the Heart“) ist am 16. Dezember 2026 erschienen. 69 Enhancements: 12 Stable, 28 Beta, 29 Alpha. Was vor dem Upgrade zu prüfen ist, was wegfällt und was neu dazukommt.</p>
+</header>
+
+<div class="route">
+  <a href="#ueberblick"><span class="dot">0</span><span class="t">Überblick</span><span class="s">Das Wichtigste, Eckdaten</span></a>
+  <a href="#vorher"><span class="dot">1</span><span class="t">Vor dem Upgrade</span><span class="s">Gates, IPs, Swap, Runtime</span></a>
+  <a href="#entfernungen"><span class="dot">2</span><span class="t">Entfernungen</span><span class="s">und Deprecations</span></a>
+  <a href="#stable"><span class="dot">3</span><span class="t">Neu in Stable</span><span class="s">Pod-Ressourcen, DRA, kuberc</span></a>
+  <a href="#beta"><span class="dot">4</span><span class="t">Neu in Beta</span><span class="s">Probes, Gang Scheduling</span></a>
+  <a href="#alpha"><span class="dot">5</span><span class="t">Neu in Alpha</span><span class="s">Dynamic Containers, Eviction</span></a>
+  <a href="#fehlersuche"><span class="dot">6</span><span class="t">Fehlersuche</span><span class="s">Nach dem Upgrade</span></a>
+  <a href="#checkliste"><span class="dot">7</span><span class="t">Checkliste</span><span class="s">Vorher und danach</span></a>
+</div>
+
+<nav><div class="wrap">
+  <a href="#ueberblick">0 · Überblick</a>
+  <a href="#vorher">1 · Vor dem Upgrade</a>
+  <a href="#entfernungen">2 · Entfernungen</a>
+  <a href="#stable">3 · Stable</a>
+  <a href="#beta">4 · Beta</a>
+  <a href="#alpha">5 · Alpha</a>
+  <a href="#fehlersuche">6 · Fehlersuche</a>
+  <a href="#checkliste">7 · Checkliste</a>
+</div></nav>
+
+<main>
+
+<!-- ================= 0 ÜBERBLICK ================= -->
+<section id="ueberblick" class="aqua">
+  <div class="sec-head"><div class="badge">0</div><h2>Überblick</h2></div>
+  <p class="sec-sub">Vier Punkte entscheiden über ein ruhiges oder ein holpriges Upgrade.</p>
+
+  <div class="card">
+    <h3>Das Wichtigste in Kürze</h3>
+    <ul class="clean">
+      <li><b>Höchstes Upgrade-Risiko:</b> 30 Feature Gates sind entfernt. Wer eines davon noch setzt, dessen Komponente startet nicht.</li>
+      <li><b>Strengere Validierung:</b> IP- und CIDR-Werte wie <code>010.0.0.1</code> oder <code>192.168.1.5/24</code> (als Netzadresse) werden abgelehnt. Das lässt sich nicht mehr abschalten.</li>
+      <li><b>Größter Gewinn im Alltag:</b> CPU und Memory lassen sich stabil auf Pod-Ebene setzen und im laufenden Betrieb ändern.</li>
+      <li><b>cgroup-Treiber:</b> Der Fallback für containerd 1.x ist in 1.38 noch vorhanden. Die Entfernung ist jetzt für 1.39 geplant.</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h3>Eckdaten</h3>
+    <table>
+      <tbody>
+        <tr><td>Release</td><td>16.12.2026</td></tr>
+        <tr><td>Erster Patch (1.38.1)</td><td>geplant für 12.01.2027</td></tr>
+        <tr><td>Maintenance Mode ab</td><td>28.12.2027</td></tr>
+        <tr><td>Support-Ende</td><td>28.02.2028</td></tr>
+        <tr><td>etcd (kubeadm-Default)</td><td>3.7.3</td></tr>
+        <tr><td>CoreDNS (kubeadm-Default)</td><td>1.15.0</td></tr>
+        <tr><td>Erlaubte kubelet-Versionen am API-Server 1.38</td><td>1.35 bis 1.38</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ================= 1 VOR DEM UPGRADE ================= -->
+<section id="vorher" class="mint">
+  <div class="sec-head"><div class="badge">1</div><h2>Vor dem Upgrade prüfen</h2></div>
+  <p class="sec-sub">Vier Prüfungen in fester Reihenfolge, danach Control Plane und Nodes.</p>
+
+  <div class="card">
+    <svg viewBox="0 0 860 500" width="100%" style="max-width:840px;display:block;margin:6px auto" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Prüfablauf: Start mit dem Cluster auf 1.37 im aktuellen Patch. Erstens: Sind entfernte Feature Gates gesetzt? Wenn ja, Gates aus Flags und Configs löschen. Zweitens: Gibt es ungültige IP- oder CIDR-Werte? Wenn ja, in kanonische Form bringen. Drittens: Ist LimitedSwap aktiv? Wenn ja, Pods mit spec.resources prüfen. Viertens: Läuft containerd 1.x? Wenn ja, Runtime-Upgrade vor 1.39 einplanen. Danach erst die Control Plane, dann die Nodes aktualisieren." font-family="Inter, sans-serif">
+      <defs>
+        <marker id="up-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--ink-soft)"/></marker>
+        <marker id="up-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--rose-deep)"/></marker>
+      </defs>
+
+      <rect x="160" y="16" width="340" height="44" rx="12" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="330" y="43" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--ink)">Cluster auf 1.37, aktueller Patch</text>
+      <path d="M330 60 V86" fill="none" stroke="var(--ink-soft)" stroke-width="1.5" marker-end="url(#up-a)"/>
+
+      <!-- Q1 -->
+      <rect x="160" y="90" width="340" height="52" rx="26" fill="var(--mint)" stroke="var(--mint-deep)" stroke-width="1.6"/>
+      <text x="330" y="121" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--mint-deep)">1 · Entfernte Feature Gates gesetzt?</text>
+      <path d="M500 116 H556" fill="none" stroke="var(--rose-deep)" stroke-width="1.6" marker-end="url(#up-b)"/>
+      <text x="520" y="108" font-size="10" font-weight="600" fill="var(--rose-deep)">ja</text>
+      <rect x="560" y="94" width="280" height="44" rx="10" fill="var(--rose)" stroke="var(--rose-deep)" stroke-width="1.4"/>
+      <text x="700" y="121" text-anchor="middle" font-size="11" fill="var(--rose-deep)">Gates aus Flags und Configs löschen</text>
+      <path d="M700 138 V160 H344 V172" fill="none" stroke="var(--rose-deep)" stroke-width="1.2" stroke-dasharray="5 4"/>
+      <path d="M330 142 V176" fill="none" stroke="var(--ink-soft)" stroke-width="1.5" marker-end="url(#up-a)"/>
+      <text x="300" y="164" font-size="10" font-weight="600" fill="var(--ink-soft)">nein</text>
+
+      <!-- Q2 -->
+      <rect x="160" y="180" width="340" height="52" rx="26" fill="var(--mint)" stroke="var(--mint-deep)" stroke-width="1.6"/>
+      <text x="330" y="211" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--mint-deep)">2 · Ungültige IP- oder CIDR-Werte?</text>
+      <path d="M500 206 H556" fill="none" stroke="var(--rose-deep)" stroke-width="1.6" marker-end="url(#up-b)"/>
+      <text x="520" y="198" font-size="10" font-weight="600" fill="var(--rose-deep)">ja</text>
+      <rect x="560" y="184" width="280" height="44" rx="10" fill="var(--rose)" stroke="var(--rose-deep)" stroke-width="1.4"/>
+      <text x="700" y="211" text-anchor="middle" font-size="11" fill="var(--rose-deep)">In kanonische Form bringen</text>
+      <path d="M700 228 V250 H344 V262" fill="none" stroke="var(--rose-deep)" stroke-width="1.2" stroke-dasharray="5 4"/>
+      <path d="M330 232 V266" fill="none" stroke="var(--ink-soft)" stroke-width="1.5" marker-end="url(#up-a)"/>
+      <text x="300" y="254" font-size="10" font-weight="600" fill="var(--ink-soft)">nein</text>
+
+      <!-- Q3 -->
+      <rect x="160" y="270" width="340" height="52" rx="26" fill="var(--mint)" stroke="var(--mint-deep)" stroke-width="1.6"/>
+      <text x="330" y="301" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--mint-deep)">3 · LimitedSwap aktiv?</text>
+      <path d="M500 296 H556" fill="none" stroke="var(--rose-deep)" stroke-width="1.6" marker-end="url(#up-b)"/>
+      <text x="520" y="288" font-size="10" font-weight="600" fill="var(--rose-deep)">ja</text>
+      <rect x="560" y="274" width="280" height="44" rx="10" fill="var(--rose)" stroke="var(--rose-deep)" stroke-width="1.4"/>
+      <text x="700" y="301" text-anchor="middle" font-size="11" fill="var(--rose-deep)">Pods mit spec.resources prüfen</text>
+      <path d="M700 318 V340 H344 V352" fill="none" stroke="var(--rose-deep)" stroke-width="1.2" stroke-dasharray="5 4"/>
+      <path d="M330 322 V356" fill="none" stroke="var(--ink-soft)" stroke-width="1.5" marker-end="url(#up-a)"/>
+      <text x="300" y="344" font-size="10" font-weight="600" fill="var(--ink-soft)">nein</text>
+
+      <!-- Q4 -->
+      <rect x="160" y="360" width="340" height="52" rx="26" fill="var(--mint)" stroke="var(--mint-deep)" stroke-width="1.6"/>
+      <text x="330" y="391" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--mint-deep)">4 · containerd 1.x?</text>
+      <path d="M500 386 H556" fill="none" stroke="var(--rose-deep)" stroke-width="1.6" marker-end="url(#up-b)"/>
+      <text x="520" y="378" font-size="10" font-weight="600" fill="var(--rose-deep)">ja</text>
+      <rect x="560" y="364" width="280" height="44" rx="10" fill="var(--butter)" stroke="var(--butter-deep)" stroke-width="1.4"/>
+      <text x="700" y="391" text-anchor="middle" font-size="11" fill="var(--butter-deep)">Runtime-Upgrade vor 1.39 einplanen</text>
+      <path d="M700 408 V430 H344 V442" fill="none" stroke="var(--butter-deep)" stroke-width="1.2" stroke-dasharray="5 4"/>
+      <path d="M330 412 V446" fill="none" stroke="var(--ink-soft)" stroke-width="1.5" marker-end="url(#up-a)"/>
+      <text x="300" y="434" font-size="10" font-weight="600" fill="var(--ink-soft)">nein</text>
+
+      <rect x="160" y="450" width="340" height="44" rx="12" fill="var(--aqua)" stroke="var(--aqua-deep)" stroke-width="1.6"/>
+      <text x="330" y="477" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--aqua-deep)">Control Plane, danach Nodes</text>
+    </svg>
+  </div>
+
+  <div class="card">
+    <h3>1.1 Entfernte Feature Gates</h3>
+    <p>Die Funktionen bleiben erhalten, nur die Schalter sind weg.</p>
+    <div class="mnemo"><b>Das Licht brennt dauerhaft, der Lichtschalter ist ausgebaut.</b> Wer ihn trotzdem drücken will, greift ins Leere, und die Komponente bricht beim Start ab.</div>
+    <div class="scroll-x">
+      <table>
+        <thead><tr><th>Bereich</th><th>Entfernte Gates</th></tr></thead>
+        <tbody>
+          <tr><td>Node</td><td><code>NodeSwap</code>, <code>SystemdWatchdog</code>, <code>ExecProbeTimeout</code>, <code>KubeletTracing</code>, <code>SupplementalGroupsPolicy</code>, <code>RecursiveReadOnlyMounts</code>, <code>InPlacePodVerticalScaling</code>, <code>AllowOverwriteTerminationGracePeriodSeconds</code></td></tr>
+          <tr><td>Scheduling</td><td><code>DynamicResourceAllocation</code>, <code>PodSchedulingReadiness</code>, <code>MatchLabelKeysInPodAffinity</code>, <code>SeparateTaintEvictionController</code>, <code>PodGroupPreemptionPolicy</code></td></tr>
+          <tr><td>API und Workloads</td><td><code>CustomResourceFieldSelectors</code>, <code>CRDValidationRatcheting</code>, <code>RelaxedEnvironmentVariableValidation</code>, <code>AggregatedDiscoveryRemoveBetaType</code>, <code>JobManagedBy</code></td></tr>
+          <tr><td>Netzwerk</td><td><code>NFTablesProxyMode</code>, <code>MultiCIDRServiceAllocator</code>, <code>DisableAllocatorDualWrite</code>, <code>PreferSameTrafficDistribution</code></td></tr>
+          <tr><td>Storage</td><td><code>RecoverVolumeExpansionFailure</code></td></tr>
+          <tr><td>ServiceAccount-Token</td><td><code>ServiceAccountTokenJTI</code>, <code>ServiceAccountTokenNodeBinding</code>, <code>ServiceAccountTokenNodeBindingValidation</code>, <code>ServiceAccountTokenPodNodeInfo</code></td></tr>
+          <tr><td>Windows</td><td><code>WinDSR</code>, <code>WinOverlay</code>, <code>WindowsHostNetwork</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="note"><b>Zwei Besonderheiten:</b> <code>PodGroupPreemptionPolicy</code> ist in <code>GenericWorkload</code> aufgegangen. <code>DRADeviceTaints</code> und <code>DRADeviceTaintRules</code> existieren noch, sind aber fest eingeschaltet – ein <code>=false</code> muss vor dem Upgrade raus.</div>
+    <p style="margin-top:14px">Suche auf einem kubeadm-Node:</p>
+<pre><code>GATES='NodeSwap|SystemdWatchdog|ExecProbeTimeout|KubeletTracing|SupplementalGroupsPolicy|RecursiveReadOnlyMounts|InPlacePodVerticalScaling|AllowOverwriteTerminationGracePeriodSeconds|DynamicResourceAllocation|PodSchedulingReadiness|MatchLabelKeysInPodAffinity|SeparateTaintEvictionController|PodGroupPreemptionPolicy|CustomResourceFieldSelectors|CRDValidationRatcheting|RelaxedEnvironmentVariableValidation|AggregatedDiscoveryRemoveBetaType|JobManagedBy|NFTablesProxyMode|MultiCIDRServiceAllocator|DisableAllocatorDualWrite|PreferSameTrafficDistribution|RecoverVolumeExpansionFailure|ServiceAccountTokenJTI|ServiceAccountTokenNodeBinding|ServiceAccountTokenNodeBindingValidation|ServiceAccountTokenPodNodeInfo|WinDSR|WinOverlay|WindowsHostNetwork'
+
+<span class="c"># Dateien auf dem Node</span>
+sudo grep -rnwE "$GATES" /etc/kubernetes/manifests /var/lib/kubelet/config.yaml \
+  /var/lib/kubelet/kubeadm-flags.env /etc/default/kubelet /etc/sysconfig/kubelet 2&gt;/dev/null
+
+<span class="c"># ConfigMaps, aus denen kubeadm neue Konfigurationen erzeugt</span>
+kubectl -n kube-system get cm kubeadm-config kubelet-config kube-proxy -o yaml | grep -nwE "$GATES"</code></pre>
+    <p>Andere Distributionen setzen Gates an anderer Stelle:</p>
+    <ul class="clean" style="margin-top:10px">
+      <li><b>RKE2/k3s:</b> <code>kube-apiserver-arg</code>, <code>kubelet-arg</code> und weitere <code>*-arg</code>-Einträge in <code>config.yaml</code></li>
+      <li><b>OpenShift:</b> CR <code>FeatureGate</code> und <code>KubeletConfig</code></li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h3>1.2 IP- und CIDR-Werte</h3>
+    <p>Manche Parser lesen führende Nullen dezimal, andere oktal. Aus <code>012.0.1.2</code> wird dann je nach Komponente <code>12.0.1.2</code> oder <code>10.0.1.2</code>. Das ist der Hintergrund von CVE-2021-29923. <code>StrictIPCIDRValidation</code> ist seit 1.36 (Beta) standardmäßig aktiv und in 1.38 Stable und fest eingeschaltet.</p>
+    <div class="scroll-x">
+      <table>
+        <thead><tr><th>Abgelehnt</th><th>Grund</th><th>Richtig</th></tr></thead>
+        <tbody>
+          <tr><td><code>05.06.07.08</code></td><td>führende Nullen</td><td><code>5.6.7.8</code></td></tr>
+          <tr><td><code>::ffff:1.2.3.4</code></td><td>IPv4 in IPv6 verpackt</td><td><code>1.2.3.4</code></td></tr>
+          <tr><td><code>192.12.2.8/24</code></td><td>Host-Bits in einer Netzadresse</td><td><code>192.12.2.0/24</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Für bestehende Objekte gilt:</p>
+    <ul class="clean" style="margin-top:10px">
+      <li>Gespeicherte ungültige Werte dürfen bleiben, solange ein Update sie nicht anfasst.</li>
+      <li>Neue oder geänderte Werte müssen gültig sein.</li>
+      <li>Bei Endpoints und EndpointSlices muss die ganze Liste <code>subsets</code> bzw. <code>endpoints</code> unverändert bleiben.</li>
+    </ul>
+    <div class="warn"><b>Die eigentliche Falle sind Pod-Templates.</b> Das DaemonSet bleibt gespeichert, aber der nächste Pod daraus wird abgelehnt.</div>
+    <p style="margin-top:14px">Das folgende Skript durchsucht die relevanten Felder im laufenden Cluster:</p>
+<pre><code>#!/usr/bin/env python3
+"""check-ips.py: findet IP/CIDR-Werte, die Kubernetes 1.38 ablehnt."""
+import ipaddress, json, re, sys
+
+FIELDS = {"nameservers", "ip", "clusterIP", "clusterIPs", "externalIPs",
+          "loadBalancerIP", "loadBalancerSourceRanges", "cidr", "except",
+          "addresses", "podCIDR", "podCIDRs"}
+
+def problem(value):
+    if value in ("", "None") or not re.fullmatch(r"[0-9a-fA-F:.]+(/\d+)?", value):
+        return None
+    if "." not in value and ":" not in value:
+        return None
+    try:
+        if "/" in value:
+            net = ipaddress.ip_network(value, strict=True)
+            addr = net.network_address
+        else:
+            addr = ipaddress.ip_address(value)
+    except ValueError as err:
+        return str(err)
+    if addr.version == 6 and addr.ipv4_mapped:
+        return "IPv4-mapped IPv6"
+    return None
+
+def walk(node, path, key=None):
+    if isinstance(node, dict):
+        for k, v in node.items():
+            if k != "metadata":
+                yield from walk(v, f"{path}.{k}", k)
+    elif isinstance(node, list):
+        for i, v in enumerate(node):
+            yield from walk(v, f"{path}[{i}]", key)
+    elif isinstance(node, str) and key in FIELDS and (msg := problem(node)):
+        yield path, node, msg
+
+for item in json.load(sys.stdin)["items"]:
+    meta = item["metadata"]
+    name = f'{item["kind"]} {meta.get("namespace", "-")}/{meta["name"]}'
+    for path, value, msg in walk(item, ""):
+        print(f"{name}  {path} = {value}  ({msg})")</code></pre>
+<pre><code>kubectl get svc,endpointslices,networkpolicies,ingress,pods,deploy,ds,sts,jobs,cronjobs,nodes \
+  -A -o json | python3 check-ips.py</code></pre>
+    <div class="note"><b>Keine Ausgabe</b> bedeutet: in diesen Feldern nichts gefunden. Helm-Charts, Git-Repos und Controller, die selbst IPs schreiben, deckt das Skript nicht ab.</div>
+  </div>
+
+  <div class="card">
+    <h3>1.3 Swap mit Pod-Level-Resources</h3>
+    <p>Betroffen sind Linux-Nodes mit cgroup v2 und <code>swapBehavior: LimitedSwap</code>. Das kubelet berechnet das Swap-Limit jetzt aus den Memory-Werten auf Pod-Ebene.</p>
+    <div class="warn"><b>Folge:</b> Ist auf Pod-Ebene <code>requests.memory</code> gleich <code>limits.memory</code>, bekommt der Pod gar keinen Swap. Das gilt auch dann, wenn ein einzelner Container einen kleineren Request als sein Limit hat.</div>
+<pre><code><span class="c"># Welche Nodes nutzen LimitedSwap?</span>
+for n in $(kubectl get nodes -o name | cut -d/ -f2); do
+  echo "$n: $(kubectl get --raw "/api/v1/nodes/$n/proxy/configz" | jq -c '.kubeletconfig.memorySwap')"
+done
+
+<span class="c"># Pods, bei denen Request und Limit auf Pod-Ebene gleich sind</span>
+kubectl get pods -A -o json | jq -r '.items[]
+  | select(.spec.resources.limits.memory != null
+      and .spec.resources.requests.memory == .spec.resources.limits.memory)
+  | "\(.metadata.namespace)/\(.metadata.name)"'</code></pre>
+  </div>
+
+  <div class="card">
+    <h3>1.4 Weitere Punkte mit Handlungsbedarf</h3>
+    <div class="scroll-x">
+      <table>
+        <thead><tr><th>Thema</th><th>Was sich ändert</th><th>Was zu tun ist</th></tr></thead>
+        <tbody>
+          <tr><td>Env-Dateien</td><td><code>KEY='wert'#kommentar</code> ist ein Fehler, der Container startet nicht</td><td>Leerzeichen vor <code>#</code> setzen</td></tr>
+          <tr><td>User Namespaces</td><td>Endet der Bereich in <code>/etc/subuid</code> oder <code>/etc/subgid</code> bei 4294967295 oder darüber, startet das kubelet nicht</td><td>Anzahl um mindestens <code>idsPerPod</code> (Standard 65536) verringern</td></tr>
+          <tr><td>User Namespaces</td><td>Pods, die mit <code>FailedCreatePodSandBox</code> hängen, können den kubelet-Start blockieren</td><td>Pods vorher löschen oder Node drainen</td></tr>
+          <tr><td>OIDC</td><td>RSA-Schlüssel über 4096 Bit werden abgelehnt</td><td>Schlüssel des Issuers prüfen</td></tr>
+          <tr><td>Windows-Metriken</td><td><code>*_memory_working_set_bytes</code> meldet Committed Memory</td><td>Alarme, Dashboards und HPA-Schwellen prüfen</td></tr>
+          <tr><td>Scheduler-Metriken</td><td>Label <code>type</code> heißt <code>entity</code> bei <code>scheduler_queued_entities</code> und <code>scheduler_queue_incoming_entities_total</code></td><td>PromQL anpassen. Alte Filter liefern still ein leeres Ergebnis</td></tr>
+          <tr><td>Webhook-Metriken</td><td><code>apiserver_admission_webhook_rejection_count</code> und <code>..._fail_open_count</code> sind deprecated</td><td>Auf <code>..._rejection_total</code> und <code>..._fail_open_total</code> umstellen</td></tr>
+          <tr><td>Scheduler-Konfiguration</td><td><code>GangScheduling</code> unter <code>plugins.permit.enabled</code> verhindert den Start</td><td>Eintrag entfernen</td></tr>
+          <tr><td>Eigene Scheduler-Plugins</td><td>Mehrere Interfaces des Frameworks haben neue Signaturen</td><td>Gegen 1.38 neu bauen</td></tr>
+          <tr><td>Go-Code mit CEL</td><td>Modul heißt <code>cel.dev/cel-go</code> statt <code>github.com/google/cel-go</code></td><td>Imports ändern</td></tr>
+          <tr><td>DRA Node Allocatable (bisher Alpha)</td><td>Statusfeld ersetzt durch <code>status.extraNodeAllocatableResources</code></td><td>Betroffene Pods nach dem Upgrade neu erstellen</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>1.5 cgroup-Treiber und containerd 1.x</h3>
+    <p>Das kubelet fragt den cgroup-Treiber per CRI-Aufruf <code>RuntimeConfig</code> bei der Runtime ab. containerd 1.x kennt diesen Aufruf nicht.</p>
+    <div class="note"><b>Angekündigt, aber nicht in v1.38.0:</b> In Vorabinformationen zu 1.38 hieß es, das kubelet starte in diesem Fall nicht mehr. Enthalten ist das nicht. Es greift weiterhin der Wert <code>cgroupDriver</code> aus der kubelet-Konfiguration. Die Entfernung ist nun für 1.39 vorgesehen.</div>
+    <p>Prüfen, ob ein Node betroffen ist:</p>
+<pre><code>kubectl get nodes -o custom-columns=NODE:.metadata.name,RUNTIME:.status.nodeInfo.containerRuntimeVersion
+
+<span class="c"># Liefert nur dann einen Wert, wenn der Fallback aktiv ist</span>
+kubectl get --raw "/api/v1/nodes/&lt;node&gt;/proxy/metrics" | grep kubelet_cri_losing_support</code></pre>
+    <p>Auch cgroup v1 läuft aus. Seit 1.35 startet das kubelet dort nur noch mit <code>failCgroupV1: false</code>.</p>
+  </div>
+</section>
+
+<!-- ================= 2 ENTFERNUNGEN ================= -->
+<section id="entfernungen" class="sky">
+  <div class="sec-head"><div class="badge">2</div><h2>Entfernungen und Deprecations</h2></div>
+  <p class="sec-sub">Vor allem kubectl ist betroffen.</p>
+
+  <div class="grid2">
+    <div class="card">
+      <h3>Entfernt</h3>
+      <table>
+        <thead><tr><th>Was</th><th>Ersatz</th></tr></thead>
+        <tbody>
+          <tr><td><code>KUBECTL_REMOTE_COMMAND_WEBSOCKETS</code>, <code>KUBECTL_PORT_FORWARD_WEBSOCKETS</code></td><td>keiner, die Variablen sind wirkungslos</td></tr>
+          <tr><td><code>metrics.k8s.io/v1alpha1</code></td><td><code>metrics.k8s.io/v1</code></td></tr>
+          <tr><td><code>apidiscovery.k8s.io/v2beta1</code></td><td><code>apidiscovery.k8s.io/v2</code></td></tr>
+          <tr><td><code>name</code> in der Allowlist von kuberc (API <code>v1</code>)</td><td><code>command</code></td></tr>
+          <tr><td>Abruf von <code>/openapi/v2</code> durch kubectl</td><td><code>/openapi/v3</code> und serverseitige Validierung</td></tr>
+          <tr><td>Go-Plugins (<code>.so</code>) in <code>kubectl kustomize</code></td><td>Exec- und KRM-Funktionen</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="card">
+      <h3>Deprecated</h3>
+      <table>
+        <thead><tr><th>Was</th><th>Ersatz</th></tr></thead>
+        <tbody>
+          <tr><td><code>kubectl explain --output=plaintext-openapiv2</code></td><td>Standardausgabe</td></tr>
+          <tr><td>kuberc-Dateien mit <code>v1alpha1</code> oder <code>v1beta1</code></td><td><code>kubectl.config.k8s.io/v1</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="warn"><b>Nebenwirkung bei kubectl:</b> Mit <code>--validate=strict</code> werden Ressourcen nicht mehr gegen ein Schema geprüft, wenn ihre API keine serverseitige Feldvalidierung unterstützt. Das betrifft etwa manche aggregierten APIs.</div>
+</section>
+
+<!-- ================= 3 STABLE ================= -->
+<section id="stable" class="lav">
+  <div class="sec-head"><div class="badge">3</div><h2>Neu in Stable</h2></div>
+  <p class="sec-sub">Pod-Ressourcen, drei DRA-Bausteine, WebSockets, kuberc und Streaming-Listen.</p>
+
+  <div class="card">
+    <h3>3.1 Ressourcen auf Pod-Ebene, änderbar im Betrieb</h3>
+    <p>Bisher brauchte jeder Container eigene Requests und Limits. Mit <code>spec.resources</code> gibt es ein gemeinsames Budget für CPU, Memory und Hugepages. Pod-Level-Resources und In-place-Resize auf Pod-Ebene sind Stable und auf Linux-Nodes standardmäßig aktiv.</p>
+    <div class="mnemo"><b>Familientarif statt Einzelverträge.</b> Bisher hatte jedes Familienmitglied ein eigenes Datenvolumen. Jetzt gibt es einen gemeinsamen Tarif, und wer gerade mehr braucht, nimmt sich mehr, bis das gemeinsame Limit erreicht ist.</div>
+<pre><code>apiVersion: v1
+kind: Pod
+metadata:
+  name: app-mit-sidecar
+spec:
+  resources:              <span class="c"># Budget für den ganzen Pod</span>
+    requests:
+      cpu: 500m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+  containers:
+  - name: app
+    image: registry.example.com/app:1.0
+    resources:            <span class="c"># optional: garantierter Anteil der App</span>
+      requests:
+        cpu: 300m
+        memory: 256Mi
+  - name: log-sidecar     <span class="c"># nutzt, was im Budget frei ist</span>
+    image: registry.example.com/logger:1.0</code></pre>
+    <p>Budget ändern, ohne den Pod neu zu erstellen:</p>
+<pre><code>kubectl patch pod app-mit-sidecar --subresource resize \
+  --patch '{"spec":{"resources":{"requests":{"cpu":"800m"},"limits":{"cpu":"2"}}}}'
+
+<span class="c"># Zugeteilte und tatsächlich aktive Werte</span>
+kubectl get pod app-mit-sidecar -o jsonpath='{.status.allocatedResources}{"\n"}{.status.resources}{"\n"}'</code></pre>
+    <ul class="clean" style="margin-top:12px">
+      <li>Werte auf Pod-Ebene haben Vorrang. Sie bestimmen auch die QoS-Klasse.</li>
+      <li>Die Summe der Container-Requests darf den Pod-Request nicht übersteigen.</li>
+      <li>Kein einzelnes Container-Limit darf über dem Pod-Limit liegen. Die Summe der Container-Limits darf es.</li>
+      <li>Ein Resize darf die QoS-Klasse nicht ändern. Einmal gesetzte Werte lassen sich ändern, aber nicht entfernen.</li>
+      <li>Ob ein Container beim Resize neu startet, regelt weiterhin seine eigene <code>resizePolicy</code>.</li>
+      <li>Passt die Änderung nicht auf den Node, steht in der Condition <code>PodResizePending</code> der Grund <code>Deferred</code> oder <code>Infeasible</code>.</li>
+      <li>Nur Linux. Empfohlen sind containerd ab 2.3.0 oder CRI-O ab 1.33.0. Ältere Runtimes werden nach bestem Bemühen unterstützt.</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h3>3.2 Dynamic Resource Allocation: drei Bausteine</h3>
+    <p>DRA ist die Schnittstelle, über die Pods GPUs, FPGAs und ähnliche Geräte anfordern. Drei Erweiterungen sind jetzt stabil:</p>
+    <div class="scroll-x">
+      <table>
+        <thead><tr><th>Funktion</th><th>Nutzen</th><th>Beispiel</th></tr></thead>
+        <tbody>
+          <tr><td>Partitionable Devices</td><td>Ein Gerät wird bei Bedarf in Teile zerlegt. Der Scheduler verhindert Überschneidungen</td><td>NVIDIA MIG, TPUs über mehrere Hosts</td></tr>
+          <tr><td>Consumable Capacity</td><td>Mehrere unabhängige ResourceClaims teilen sich ein Gerät, auch über Namespaces hinweg</td><td>10 von 40 GiB GPU-Speicher</td></tr>
+          <tr><td>Device Binding Conditions</td><td>Der Pod wird erst an den Node gebunden, wenn das Gerät bereit ist</td><td>über Fabric angebundene GPUs, FPGAs</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="mnemo"><b>Partitionable schneidet den Kuchen in feste Stücke. Consumable schenkt aus einer Kanne aus, bis sie leer ist.</b></div>
+    <p>Voraussetzung ist in allen Fällen ein DRA-Treiber, der die Funktion unterstützt.</p>
+  </div>
+
+  <div class="card">
+    <h3>3.3 WebSockets statt SPDY</h3>
+    <p><code>kubectl exec</code>, <code>attach</code>, <code>cp</code> und <code>port-forward</code> nutzen standardmäßig WebSockets. Auf SPDY weicht kubectl nur noch aus, wenn der Server es nicht anders kann. Die Gates in API-Server und kubelet sind fest eingeschaltet.</p>
+    <div class="note"><b>Proxys und Load Balancer:</b> Viele davon vor dem API-Server unterstützen SPDY nicht, WebSockets dagegen schon. Firewall- oder Proxy-Regeln müssen das Upgrade auf WebSocket zulassen.</div>
+  </div>
+
+  <div class="card">
+    <h3>3.4 kuberc: persönliche kubectl-Einstellungen</h3>
+    <p>Die Datei <code>~/.kube/kuberc</code> trennt Gewohnheiten von Zugangsdaten. Sie enthält Aliase, Standardwerte für Flags und Regeln für Credential-Plugins.</p>
+<pre><code>apiVersion: kubectl.config.k8s.io/v1
+kind: Preference
+defaults:
+- command: delete
+  options:
+  - name: interactive
+    default: "true"
+aliases:
+- name: getn
+  command: get
+  options:
+  - name: output
+    default: wide
+credentialPluginPolicy: Allowlist
+credentialPluginAllowlist:
+- command: kubelogin      <span class="c"># früher auch "name", in v1 nur noch "command"</span></code></pre>
+    <ul class="clean" style="margin-top:12px">
+      <li>Flags auf der Kommandozeile haben Vorrang vor den Standardwerten.</li>
+      <li><code>kubectl kuberc set</code> migriert ältere Dateien automatisch auf <code>v1</code>.</li>
+      <li>Die Allowlist begrenzt, welche Programme eine fremde kubeconfig starten darf.</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h3>3.5 Streaming-Listen für Informer</h3>
+    <p>Controller laden beim Start oft sehr große Listen und treiben damit den Speicherverbrauch des API-Servers hoch. Mit <code>WatchList</code> kommen die Objekte stattdessen einzeln als Stream aus dem Watch-Cache. Ein Bookmark-Event meldet das Ende.</p>
+    <p>In einem Test mit 5000 Nodes sank die P99-Latenz der Pod-Liste von mindestens 60 auf rund 30 Sekunden. Konfigurieren muss man nichts.</p>
+  </div>
+</section>
+
+<!-- ================= 4 BETA ================= -->
+<section id="beta" class="peach">
+  <div class="sec-head"><div class="badge">4</div><h2>Neu in Beta</h2></div>
+  <p class="sec-sub">Neun Funktionen sind standardmäßig aktiv, Workload-Aware Scheduling bleibt opt-in.</p>
+
+  <div class="card">
+    <h3>4.1 Standardmäßig aktiv</h3>
+    <div class="scroll-x">
+      <table>
+        <thead><tr><th>Funktion</th><th>Feld oder Gate</th><th>Nutzen</th></tr></thead>
+        <tbody>
+          <tr><td>Stop-Signal je Container</td><td><code>lifecycle.stopSignal</code></td><td>Signal ändern, ohne das Image neu zu bauen</td></tr>
+          <tr><td>TLS für gRPC-Probes</td><td><code>grpc.mode: TLS</code></td><td>Probe auf reine TLS-Endpunkte, ohne Zertifikatsprüfung</td></tr>
+          <tr><td>h2c für HTTP-Probes</td><td><code>httpGet.protocol: HTTP2</code></td><td>HTTP/2 ohne TLS, kein zweiter Port nötig</td></tr>
+          <tr><td>StatefulSet-Strategie</td><td><code>updateStrategy.type: Recreate</code></td><td>Erst alle Pods beenden, dann neu starten</td></tr>
+          <tr><td>Rechte für emptyDir</td><td><code>emptyDir.mode</code></td><td>zum Beispiel <code>01777</code> für das Sticky Bit</td></tr>
+          <tr><td>Preemption für Resizes</td><td><code>InPlacePodVerticalScalingSchedulerPreemption</code></td><td>Verdrängt Pods niedriger Priorität, wenn ein Resize wartet</td></tr>
+          <tr><td>Lesen aus dem Watch-Cache</td><td><code>ConsistentGetFromCache</code></td><td>Weniger etcd-Last bei Schreibzugriffen</td></tr>
+          <tr><td>CRI-Listen als Stream</td><td><code>CRIListStreaming</code></td><td>Kein gRPC-Größenlimit bei sehr vielen Containern</td></tr>
+          <tr><td>CPU- und Memory-Affinität unter Windows</td><td><code>WindowsCPUAndMemoryAffinity</code></td><td>Wirkt erst, wenn die Manager-Policies gesetzt sind</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Die ersten drei Funktionen zusammen:</p>
+<pre><code>apiVersion: v1
+kind: Pod
+metadata:
+  name: grpc-app
+spec:
+  os:
+    name: linux           <span class="c"># Pflicht für stopSignal</span>
+  containers:
+  - name: app
+    image: registry.example.com/grpc-app:1.0
+    ports:
+    - containerPort: 8443
+    - containerPort: 8080
+    lifecycle:
+      stopSignal: SIGUSR1 <span class="c"># überschreibt STOPSIGNAL aus dem Image</span>
+    readinessProbe:
+      grpc:
+        port: 8443
+        mode: TLS         <span class="c"># das Zertifikat wird nicht geprüft</span>
+    livenessProbe:
+      httpGet:
+        path: /healthz
+        port: 8080
+        protocol: HTTP2   <span class="c"># h2c, nicht mit scheme: HTTPS kombinierbar</span></code></pre>
+    <div class="warn"><b>Vorsicht bei gemischten Versionen:</b> Ein kubelet vor 1.38 ignoriert <code>mode: TLS</code> und <code>protocol: HTTP2</code> standardmäßig. Es prüft dann im Klartext bzw. per HTTP/1.1, und die Probe schlägt fehl. Diese Felder daher erst nutzen, wenn alle Nodes auf 1.38 sind.</div>
+  </div>
+
+  <div class="card">
+    <h3>4.2 Standardmäßig aus: Workload-Aware Scheduling</h3>
+    <p>Der Scheduler betrachtet normalerweise jeden Pod einzeln. Verteilte Jobs brauchen aber oft alle Pods gleichzeitig. Neu in Beta sind Topology-Aware Scheduling, die CompositePodGroup-API und die Integration in Jobs.</p>
+    <div class="mnemo"><b>Ein Orchester beginnt erst, wenn genug Musiker da sind.</b> Drei Geigen allein belegen nur die Bühne.</div>
+<pre><code>apiVersion: batch/v1
+kind: Job
+metadata:
+  name: training
+spec:
+  parallelism: 8
+  completions: 8
+  completionMode: Indexed
+  scheduling:
+    schedulingPolicy:
+      gang: {}            <span class="c"># ohne minCount gilt parallelism, hier 8</span>
+    schedulingConstraints:
+      topology:
+      - key: topology.kubernetes.io/zone
+    disruptionMode:
+      all: {}             <span class="c"># nur gemeinsam verdrängen</span>
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: trainer
+        image: registry.example.com/trainer:1.0</code></pre>
+    <p>Dafür nötig:</p>
+    <ul class="clean" style="margin-top:10px">
+      <li>Feature Gates <code>GenericWorkload</code> und <code>WorkloadWithJob</code></li>
+      <li>zusätzlich <code>TopologyAwareWorkloadScheduling</code> für <code>topology</code></li>
+      <li><code>--runtime-config=scheduling.k8s.io/v1beta1=true</code> am API-Server</li>
+    </ul>
+    <div class="warn"><b>Stilles Verwerfen:</b> Ist das Gate <code>WorkloadWithJob</code> aus, verwirft der API-Server das Feld <code>scheduling</code> <b>ohne Fehlermeldung</b>. Der Job läuft dann mit normalem Scheduling.</div>
+  </div>
+
+  <div class="card">
+    <h3>4.3 Schlüsselalgorithmus für kubelet-Zertifikate</h3>
+    <p>Zwei neue Felder in der kubelet-Konfiguration legen den Algorithmus fest:</p>
+<pre><code>apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+rotateCertificates: true                    <span class="c"># nötig für das Client-Zertifikat</span>
+serverTLSBootstrap: true                    <span class="c"># nötig für das Server-Zertifikat</span>
+clientCertificateKeyAlgorithm: ECDSA-P384
+serverCertificateKeyAlgorithm: ECDSA-P384</code></pre>
+    <ul class="clean" style="margin-top:12px">
+      <li>Möglich sind <code>ECDSA-P256</code> (Standard), <code>ECDSA-P384</code>, <code>RSA-2048</code>, <code>RSA-3072</code>, <code>RSA-4096</code>, <code>ML-DSA-44</code>, <code>ML-DSA-65</code> und <code>ML-DSA-87</code>.</li>
+      <li>Beim Server-Zertifikat greift eine Änderung erst mit der nächsten Erneuerung.</li>
+      <li>Mit <code>serverTLSBootstrap</code> müssen die CSRs der Nodes genehmigt werden. Kubernetes macht das für Server-Zertifikate nicht selbst.</li>
+      <li>Externe Signer, CSR-Approver und Proxys müssen den neuen Schlüsseltyp akzeptieren.</li>
+      <li>Die NSA führt in einer Empfehlung vom Dezember 2026 elliptische Kurven außer P-384 und P-521 als zu ersetzen.</li>
+    </ul>
+    <div class="note"><b>ML-DSA (Post-Quantum):</b> Es braucht TLS 1.3 und das API-Server-Gate <code>CertificateSigningRequestMLDSA</code>. Laut Quellcode von v1.38.0 ist dieses Gate nur dann von selbst aktiv, wenn <code>--min-compatibility-version=1.38</code> gesetzt ist. Der Standardwert ist 1.37. Das Gate daher vor einem Test prüfen.</div>
+<pre><code>kubectl get --raw /metrics | grep 'kubernetes_feature_enabled{name="CertificateSigningRequestMLDSA"'</code></pre>
+  </div>
+</section>
+
+<!-- ================= 5 ALPHA ================= -->
+<section id="alpha" class="butter">
+  <div class="sec-head"><div class="badge">5</div><h2>Neu in Alpha</h2></div>
+  <p class="sec-sub">Alle Alpha-Funktionen sind standardmäßig aus und können sich ändern.</p>
+
+  <div class="card">
+    <div class="scroll-x">
+      <table>
+        <thead><tr><th>Funktion</th><th>Gate</th><th>Kurz erklärt</th></tr></thead>
+        <tbody>
+          <tr><td>Dynamic Containers</td><td><code>DynamicContainers</code></td><td>Container in laufenden Pods hinzufügen und entfernen</td></tr>
+          <tr><td>Dynamische Volumes</td><td><code>DynamicNodeLocalEphemeralVolumes</code></td><td>Dasselbe für <code>emptyDir</code>, <code>configMap</code>, <code>secret</code>, <code>projected</code> und <code>image</code></td></tr>
+          <tr><td>EvictionRequest-API</td><td><code>EvictionRequestAPI</code></td><td>Anwendungen können vor der Räumung Daten sichern oder umziehen</td></tr>
+          <tr><td>Gang Scheduling für Deployments</td><td><code>WorkloadWithDeployment</code></td><td><code>spec.scheduling</code> im Deployment, Gang nur mit Strategie <code>Recreate</code></td></tr>
+          <tr><td>Wiederaufnahme nach Lease-Verlust</td><td><code>LeaderElectionRecovery</code></td><td>kube-controller-manager pausiert Schreibzugriffe, statt sich zu beenden</td></tr>
+          <tr><td>Benannte Regeln in Pod Failure Policies</td><td><code>PodFailurePolicyName</code></td><td>Regelname erscheint in der Fehlermeldung des Jobs</td></tr>
+          <tr><td>Anmeldung an Admission Webhooks</td><td><code>APIServerWebhookAuthenticationToken</code></td><td>Kurzlebige Token, mit denen sich API-Server ausweisen, dazu eine Prüfbibliothek für Webhooks</td></tr>
+          <tr><td>PID-Limit je Pod</td><td><code>PerPodPIDLimit</code></td><td><code>spec.resources.limits.pids</code></td></tr>
+          <tr><td>Pods ohne Netzwerk</td><td><code>NetworkIsolatedPods</code></td><td><code>spec.podNetwork: Isolated</code>, nur Loopback</td></tr>
+          <tr><td>Swap-Limit je Workload</td><td><code>WorkloadControlledSwap</code></td><td><code>resources.limits.swap</code></td></tr>
+          <tr><td>Ulimits je Container</td><td>–</td><td>In v1.38.0 nur in der CRI-API. Ein Feld in der Pod-Spec gibt es noch nicht</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>5.1 Dynamic Containers und ihre Sicherheitsfolgen</h3>
+    <p>Das Gate muss am API-Server und auf jedem beteiligten kubelet aktiv sein. Änderungen laufen über die Subresource <code>pods/dynamic</code>:</p>
+<pre><code><span class="c"># helper.yaml</span>
+spec:
+  containers:
+  - name: helper-1
+    image: busybox:1.37
+    command: ["sh", "-c", "echo gestartet; sleep 600"]
+    resources:
+      requests:
+        cpu: 50m
+        memory: 32Mi</code></pre>
+<pre><code><span class="c"># Hinzufügen</span>
+kubectl patch pod agent --subresource dynamic --patch-file helper.yaml
+
+<span class="c"># Entfernen</span>
+kubectl patch pod agent --subresource dynamic \
+  --patch '{"spec":{"containers":[{"name":"helper-1","$patch":"delete"}]}}'</code></pre>
+    <p>Das Beispiel setzt einen Pod der QoS-Klasse <code>Burstable</code> voraus, denn die Klasse darf sich nicht ändern.</p>
+    <div class="warn"><b>Vor dem Aktivieren beachten:</b>
+      <ul class="clean" style="margin-top:8px">
+        <li><b>Webhooks und Policies greifen nicht automatisch.</b> Eine Regel auf <code>pods</code> gilt nicht für <code>pods/dynamic</code>. Kyverno, Gatekeeper und eigene Webhooks brauchen <code>pods/dynamic</code> mit der Operation <code>UPDATE</code>.</li>
+        <li>Pod Security Admission, LimitRanger und ResourceQuota wirken dagegen.</li>
+        <li>Die Standardrollen <code>admin</code> und <code>edit</code> enthalten das Recht nicht. Wer es bekommt, kann im Pod beliebigen Code ausführen.</li>
+        <li>Abschalten lässt sich die Subresource mit <code>--disable-pod-subresources=dynamic</code> am API-Server.</li>
+        <li>Nicht möglich sind privilegierte Container, <code>hostPort</code>, Init- und Sidecar-Container sowie Static Pods.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>5.2 EvictionRequest</h3>
+    <p><code>kubectl drain</code> fragt bisher nur die PodDisruptionBudgets ab. Was die Anwendung gerade tut, spielt keine Rolle. Mit EvictionRequest kommen zuerst die Responder des Pods zum Zug.</p>
+    <svg viewBox="0 0 860 330" width="100%" style="max-width:840px;display:block;margin:12px auto 6px" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Sequenz: Ein Anforderer legt einen EvictionRequest an. Der evictionrequest-controller gibt die Eviction zuerst an den Responder mit hoher Priorität. Erledigt der Responder die Aufgabe, meldet er Daten umgezogen und Pod beendet. Gibt es seit 20 Minuten keinen Fortschritt, geht der Controller zum nächsten Responder, dem Standard-Responder mit Priorität 100, der eine normale API-Eviction unter Beachtung des PDB ausführt." font-family="Inter, sans-serif">
+      <defs>
+        <marker id="ev-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--butter-deep)"/></marker>
+        <marker id="ev-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--ink-soft)"/></marker>
+      </defs>
+      <rect x="20" y="16" width="140" height="44" rx="12" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="90" y="43" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--ink)">Anforderer</text>
+      <rect x="215" y="16" width="190" height="44" rx="12" fill="var(--butter)" stroke="var(--butter-deep)" stroke-width="1.6"/>
+      <text x="310" y="43" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="var(--butter-deep)">evictionrequest-controller</text>
+      <rect x="450" y="16" width="170" height="44" rx="12" fill="var(--mint)" stroke="var(--mint-deep)" stroke-width="1.6"/>
+      <text x="535" y="35" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--mint-deep)">Responder</text>
+      <text x="535" y="51" text-anchor="middle" font-size="10" fill="var(--mint-deep)">hohe Priorität</text>
+      <rect x="665" y="16" width="175" height="44" rx="12" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>
+      <text x="752" y="35" text-anchor="middle" font-family="Sora,sans-serif" font-weight="700" font-size="11.5" fill="var(--ink)">Standard-Responder</text>
+      <text x="752" y="51" text-anchor="middle" font-size="10" fill="var(--ink-soft)">Priorität 100</text>
+
+      <path d="M90 60 V315" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="4 4"/>
+      <path d="M310 60 V315" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="4 4"/>
+      <path d="M535 60 V315" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="4 4"/>
+      <path d="M752 60 V315" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="4 4"/>
+
+      <text x="200" y="88" text-anchor="middle" font-size="10" fill="var(--butter-deep)">EvictionRequest anlegen</text>
+      <path d="M92 96 H306" fill="none" stroke="var(--butter-deep)" stroke-width="1.6" marker-end="url(#ev-a)"/>
+      <text x="422" y="124" text-anchor="middle" font-size="10" fill="var(--butter-deep)">Eviction: zuerst an der Reihe</text>
+      <path d="M312 132 H531" fill="none" stroke="var(--butter-deep)" stroke-width="1.6" marker-end="url(#ev-a)"/>
+
+      <rect x="250" y="150" width="590" height="150" rx="10" fill="none" stroke="var(--ink-soft)" stroke-width="1.2" stroke-dasharray="5 4"/>
+      <rect x="250" y="150" width="210" height="20" rx="6" fill="var(--paper)"/>
+      <text x="260" y="164" font-size="10" font-weight="600" fill="var(--ink-soft)">alt · Responder erledigt die Aufgabe</text>
+      <text x="422" y="190" text-anchor="middle" font-size="10" fill="var(--mint-deep)">Daten umgezogen, Pod beendet</text>
+      <path d="M533 198 H314" fill="none" stroke="var(--mint-deep)" stroke-width="1.4" stroke-dasharray="6 4" marker-end="url(#ev-b)"/>
+      <path d="M250 214 H840" stroke="var(--ink-soft)" stroke-width="1" stroke-dasharray="3 3"/>
+      <text x="260" y="230" font-size="10" font-weight="600" fill="var(--ink-soft)">sonst · kein Fortschritt seit 20 Minuten</text>
+      <rect x="470" y="242" width="140" height="16" fill="var(--card)"/>
+      <text x="540" y="254" text-anchor="middle" font-size="10" fill="var(--butter-deep)">nächster Responder</text>
+      <path d="M312 262 H748" fill="none" stroke="var(--butter-deep)" stroke-width="1.6" marker-end="url(#ev-a)"/>
+      <rect x="460" y="274" width="170" height="16" fill="var(--card)"/>
+      <text x="545" y="286" text-anchor="middle" font-size="10" fill="var(--ink-soft)">API-Eviction, PDB wird beachtet</text>
+      <path d="M750 294 H314" fill="none" stroke="var(--ink-soft)" stroke-width="1.4" stroke-dasharray="6 4" marker-end="url(#ev-b)"/>
+    </svg>
+    <p>Pods tragen ihre Responder in <code>spec.evictionResponders</code> ein, höchstens 10. Die API liegt in <code>lifecycle.k8s.io/v1alpha1</code>.</p>
+  </div>
+</section>
+
+<!-- ================= 6 FEHLERSUCHE ================= -->
+<section id="fehlersuche" class="rose">
+  <div class="sec-head"><div class="badge">6</div><h2>Fehlersuche nach dem Upgrade</h2></div>
+  <p class="sec-sub">Symptom, Ursache, Lösung – mit Verweis auf den passenden Prüfabschnitt.</p>
+
+  <div class="card">
+    <div class="scroll-x">
+      <table>
+        <thead><tr><th>Symptom</th><th>Ursache</th><th>Lösung</th></tr></thead>
+        <tbody>
+          <tr><td>API-Server startet nicht, <code>unrecognized feature gate</code></td><td>Entferntes Gate in Manifest oder <code>kubeadm-config</code></td><td>Gate löschen, siehe <a href="#vorher">1.1</a></td></tr>
+          <tr><td>kubelet bricht sofort ab</td><td>Entferntes Gate in <code>config.yaml</code>, Flags oder <code>kubelet-config</code></td><td>Gate löschen, kubelet neu starten</td></tr>
+          <tr><td>kubelet meldet <code>id 4294901760 is out of range</code></td><td>Ungültiger Bereich für User Namespaces</td><td>Bereich verkleinern, hängende Pods entfernen, siehe 1.4</td></tr>
+          <tr><td>DaemonSet erzeugt keine neuen Pods</td><td>Ungültige IP im Pod-Template</td><td>Wert in kanonische Form bringen, siehe 1.2</td></tr>
+          <tr><td>Container startet nicht, <code>couldn't parse env file</code></td><td><code>#</code> direkt hinter dem schließenden Anführungszeichen</td><td>Leerzeichen einfügen</td></tr>
+          <tr><td>Workload wird nach dem Upgrade per OOM beendet, vorher nicht</td><td>Swap entfällt durch Request gleich Limit auf Pod-Ebene</td><td>Request unter das Limit setzen, siehe 1.3</td></tr>
+          <tr><td>gRPC- oder h2c-Probe schlägt nur auf manchen Nodes fehl</td><td>kubelet dort älter als 1.38</td><td>Nodes angleichen</td></tr>
+          <tr><td>Dashboard für Scheduler-Queue ist leer</td><td>Label <code>type</code> heißt jetzt <code>entity</code></td><td>PromQL anpassen</td></tr>
+          <tr><td><code>spec.scheduling</code> fehlt nach dem Anlegen des Jobs</td><td><code>WorkloadWithJob</code> ist aus</td><td>Gate und API-Gruppe aktivieren</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 7 CHECKLISTE ================= -->
+<section id="checkliste" class="mint">
+  <div class="sec-head"><div class="badge">7</div><h2>Checkliste</h2></div>
+  <p class="sec-sub">Vor und nach dem Upgrade.</p>
+
+  <div class="grid2">
+    <div class="card">
+      <h3>Vorher</h3>
+      <ul class="clean">
+        <li>Cluster läuft auf dem aktuellen Patch von 1.37</li>
+        <li>kubelets sind mindestens auf 1.35</li>
+        <li>Entfernte Feature Gates sind aus Manifesten, ConfigMaps und Node-Dateien gelöscht</li>
+        <li><code>check-ips.py</code> liefert keine Treffer, Charts und Git-Repos sind ebenfalls geprüft</li>
+        <li>Nodes mit <code>LimitedSwap</code> und Pods mit <code>spec.resources</code> sind geprüft</li>
+        <li>Env-Dateien und <code>/etc/subuid</code>, <code>/etc/subgid</code> sind geprüft</li>
+        <li>PromQL-Abfragen und Alarme sind angepasst</li>
+        <li>etcd-Backup ist erstellt und der Restore getestet</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Danach</h3>
+      <ul class="clean">
+        <li>Alle Nodes sind <code>Ready</code>, System-Pods laufen</li>
+        <li><code>kubelet_cri_losing_support</code> ist auf keinem Node vorhanden, sonst Runtime-Upgrade einplanen</li>
+        <li><code>kubectl exec</code> und <code>port-forward</code> funktionieren durch alle Proxys</li>
+        <li>kuberc-Dateien sind auf <code>kubectl.config.k8s.io/v1</code> umgestellt</li>
+        <li>Neue Probe-Felder werden erst genutzt, wenn alle Nodes auf 1.38 sind</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>Quellen: Kubernetes – <a href="https://kubernetes.io/blog/2026/12/16/kubernetes-v1-38-release/"><i>Kubernetes v1.38: The Lotus of the Heart</i></a> · <a href="https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGELOG-1.38.md"><i>CHANGELOG 1.38 mit Urgent Upgrade Notes</i></a> · <a href="https://github.com/kubernetes/kubernetes/blob/v1.38.0/pkg/features/kube_features.go"><i>Feature-Gate-Definitionen in v1.38.0</i></a> · <a href="https://kubernetes.io/releases/version-skew-policy/"><i>Version Skew Policy</i></a> · <a href="https://kubernetes.io/docs/tasks/configure-pod-container/assign-pod-level-resources/"><i>Ressourcen auf Pod-Ebene</i></a> · <a href="https://kubernetes.io/docs/tasks/configure-pod-container/resize-pod-resources/"><i>Resize auf Pod-Ebene</i></a> · <a href="https://kubernetes.io/docs/concepts/workloads/pods/dynamic-containers/"><i>Dynamic Containers</i></a> · <a href="https://kubernetes.io/docs/reference/kubectl/kuberc/"><i>kuberc</i></a> · <a href="https://kubernetes.io/docs/setup/production-environment/container-runtimes/"><i>Container Runtimes und cgroup-Treiber</i></a>. Stand Dezember 2026: Kubernetes v1.38.0.</footer>
+
+</body>
+</html>
